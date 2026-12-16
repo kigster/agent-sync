@@ -13,8 +13,8 @@ module Agent
     # @!attribute [r] codex
     #   @return [String] Codex's home, $CODEX_HOME or ~/.codex
     # @!attribute [r] config_home
-    #   @return [String] $XDG_CONFIG_HOME or ~/.config, where Amp, opencode
-    #     and the agents.md proposal look for a global AGENTS.md
+    #   @return [String] $XDG_CONFIG_HOME or ~/.config, where opencode and
+    #     the agents.md proposal look for a global AGENTS.md
     Paths = Data.define(:resources, :work, :agents, :claude, :home, :codex, :config_home) do
       # @param env [Hash{String => String}] usually ENV
       # @param home [String] the user's home directory

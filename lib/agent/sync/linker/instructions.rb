@@ -8,9 +8,9 @@ module Agent
       #   ~/AGENTS.md                    the agents.md convention
       #   ~/.claude/CLAUDE.md            Claude Code
       #   $CODEX_HOME/AGENTS.md          Codex, ~/.codex by default
-      #   $XDG_CONFIG_HOME/AGENTS.md     Amp, ~/.config by default
-      #   .../opencode/AGENTS.md         opencode
-      #   .../agents/AGENTS.md           the agents.md global-path proposal
+      #   ~/.config/AGENTS.md            Amp, which ignores XDG_CONFIG_HOME
+      #   $XDG_CONFIG_HOME/opencode/...  opencode, ~/.config by default
+      #   $XDG_CONFIG_HOME/agents/...    the agents.md global-path proposal
       #   ~/.agents/config/AGENTS.md     where installs before 3.1 put the file
       #
       # Each link but the last moves a real file aside first, dated, because a
@@ -39,7 +39,7 @@ module Agent
           [File.join(paths.home, "AGENTS.md"),
            File.join(paths.claude, "CLAUDE.md"),
            File.join(paths.codex, "AGENTS.md"),
-           File.join(paths.config_home, "AGENTS.md"),
+           File.join(paths.home, ".config", "AGENTS.md"),
            File.join(paths.config_home, "opencode", "AGENTS.md"),
            File.join(paths.config_home, "agents", "AGENTS.md")]
         end
