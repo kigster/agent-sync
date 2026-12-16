@@ -52,12 +52,12 @@ module Agent
         summary
       end
 
-      # The link step needs these on a dry run, where the files are still on
-      # disk: a link into one of them dangles once the real run has moved it.
+      # The link step needs these on a dry run, where nothing has moved: a
+      # link into the old file dangles once the real run has moved it.
       #
-      # @return [Array<String>] real paths the last {#call} moved or removed,
-      #   or would have under a dry run
-      def vacated = carryover.vacated
+      # @return [Moves] what the last {#call} moved or removed, or would have
+      #   under a dry run
+      def moves = carryover.moves
 
       private
 

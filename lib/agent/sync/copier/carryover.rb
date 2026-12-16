@@ -15,9 +15,9 @@ module Agent
       # leaves it where it is: as a conflict, or, under --overwrite, for the
       # link step to save aside with a dated name.
       #
-      # Whatever it moves or removes it records in {#vacated}, under a dry
-      # run too, so the link step can preview links that lead to the old file
-      # as the dangling links the real run finds.
+      # Whatever it moves or removes it records in {#moves}, under a dry run
+      # too, so the link step can preview the links into either path as the
+      # real run will find them.
       class Carryover
         # How the old file is named in the report.
         LABEL = "config/AGENTS.md"
@@ -32,16 +32,16 @@ module Agent
           @reporter = reporter
           @dry_run = dry_run
           @force = force
-          @vacated = []
+          @moves = Moves.none
         end
 
-        # @return [Array<String>] the real paths this run moved or removed, or
-        #   would have under a dry run
-        attr_reader :vacated
+        # @return [Moves] what the last {#call} moved or removed, or would have
+        #   under a dry run
+        attr_reader :moves
 
         # @return [Summary] one conflict when the old file had to stay, else zero
         def call
-          @vacated = []
+          @moves = Moves.none
           return Summary.zero unless File.file?(legacy) && !File.symlink?(legacy)
           return from_link if File.symlink?(target)
           return into_free_place unless File.exist?(target)
@@ -79,7 +79,7 @@ module Agent
           return differs if File.exist?(target) && !File.identical?(legacy, target)
 
           what = File.exist?(target) ? "a link to #{LABEL}" : "a dangling link"
-          vacate
+          vacate(to: target)
           unless dry_run
             FileUtils.rm(target)
             FileUtils.mv(legacy, target)
@@ -105,7 +105,7 @@ module Agent
           return remove("matches the shipped AGENTS.md") if same?(paths.agents_md_source)
           return aside("holds edits") if force
 
-          vacate
+          vacate(to: target)
           FileUtils.mv(legacy, target) unless dry_run
           reporter.ok("#{LABEL} moved to AGENTS.md")
           Summary.zero
@@ -130,11 +130,13 @@ module Agent
           Summary.zero
         end
 
-        # Records the old file as gone, by its real path, so a link that
-        # reaches it through any route is recognised.
+        # Records the old file as moved to, or with no to, removed.
         #
+        # @param to [String, nil]
         # @return [void]
-        def vacate = vacated << File.realpath(legacy)
+        def vacate(to: nil)
+          @moves = moves.with(from: legacy, to:)
+        end
 
         # @param other [String]
         # @return [Boolean] whether other is a separate file holding the old

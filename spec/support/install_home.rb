@@ -10,9 +10,9 @@ require "fileutils"
 # `Kernel.system` is stubbed, so a run that reaches `gem install` installs
 # nothing and the example can ask whether it was reached.
 #
-# Set `flags` for the command line, `existing` for files already in the home
-# and `existing_links` for symlinks; the command runs in a `before` that sees
-# all three.
+# Set `flags` for the command line, `existing` for files already in the
+# home, and `existing_links` for symlinks there, made after the files so a
+# link may point at one. The command runs in a `before` that sees all three.
 RSpec.shared_context "with an install home" do
   subject(:command) { last_command_started }
 

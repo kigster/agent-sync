@@ -66,6 +66,10 @@ RSpec.describe Agent::Sync::Copier do
   # @return [String] where an install before 3.1 kept AGENTS.md
   def legacy = agents_file("config/AGENTS.md")
 
+  # @param filled [Array<String>]
+  # @return [Agent::Sync::Copier::Moves] the old file moved, by default into ~/.agents/AGENTS.md
+  def moved(filled: [agents_file("AGENTS.md")]) = Agent::Sync::Copier::Moves.new(vacated: [legacy], filled:)
+
   describe "a first install" do
     its(:copied) { is_expected.to eq(5) }
     its(:existing) { is_expected.to eq(0) }
@@ -404,7 +408,7 @@ RSpec.describe Agent::Sync::Copier do
     it { expect(File.exist?(legacy)).to be(false) }
     it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
     it { expect(output).to include("config/AGENTS.md matches the shipped AGENTS.md, removed") }
-    it { expect(copier.vacated).to eq([legacy]) }
+    it { expect(copier.moves).to eq(moved(filled: [])) }
   end
 
   describe "upgrading, when the old file holds edits" do
@@ -426,7 +430,7 @@ RSpec.describe Agent::Sync::Copier do
       it { expect(File.read(legacy)).to eq("edited by hand\n") }
       it { expect(File.exist?(agents_file("AGENTS.md"))).to be(false) }
       it { expect(output).to include("config/AGENTS.md moved to AGENTS.md") }
-      it { expect(copier.vacated).to eq([legacy]) }
+      it { expect(copier.moves).to eq(moved) }
     end
 
     # --overwrite installs the shipped file, and the edited one stays where
@@ -439,7 +443,7 @@ RSpec.describe Agent::Sync::Copier do
       it { expect(File.read(legacy)).to eq("edited by hand\n") }
       it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
       it { expect(output).to include("config/AGENTS.md holds edits, the link step saves it aside") }
-      it { expect(copier.vacated).to be_empty }
+      it { expect(copier.moves).to be_none }
     end
 
     describe "when the run leaves AGENTS.md out" do
@@ -449,7 +453,7 @@ RSpec.describe Agent::Sync::Copier do
 
       it { expect(File.read(legacy)).to eq("edited by hand\n") }
       it { expect(File.exist?(agents_file("AGENTS.md"))).to be(false) }
-      it { expect(copier.vacated).to be_empty }
+      it { expect(copier.moves).to be_none }
     end
   end
 
@@ -473,9 +477,9 @@ RSpec.describe Agent::Sync::Copier do
       expect(output).to include("config/AGENTS.md differs from AGENTS.md, left in place")
     end
 
-    it "records nothing as vacated" do
+    it "records no move" do
       copier.call
-      expect(copier.vacated).to be_empty
+      expect(copier.moves).to be_none
     end
 
     describe "when forced" do
@@ -501,9 +505,9 @@ RSpec.describe Agent::Sync::Copier do
       expect(output).to include("AGENTS.md was a link to config/AGENTS.md, moved config/AGENTS.md into its place")
     end
 
-    it "records the old file as vacated" do
+    it "records the move" do
       copier.call
-      expect(copier.vacated).to eq([legacy])
+      expect(copier.moves).to eq(moved)
     end
 
     describe "when forced" do
@@ -571,6 +575,53 @@ RSpec.describe Agent::Sync::Copier do
         hint
         expect(output).to be_empty
       end
+    end
+  end
+
+  # The tree in tmp: ~/.agents holds the old file and AGENTS.md, and
+  # ~/alias is a second route to ~/.agents through a linked directory.
+  describe Agent::Sync::Copier::Moves do
+    subject(:moves) { described_class.none.with(from: File.join(home, "alias", "config", "AGENTS.md"), to: agents_file("AGENTS.md")) }
+
+    before do
+      write(paths.agents, "config/AGENTS.md", "edited by hand\n")
+      write(paths.agents, "context/about.md", "# reference\n")
+      FileUtils.ln_s(".agents", File.join(home, "alias"))
+      {
+        "straight" => ".agents/config/AGENTS.md", "through-target" => ".agents/AGENTS.md",
+        "loop-a" => "loop-b", "loop-b" => "loop-a", "elsewhere" => ".agents/context/about.md"
+      }.each { |name, target| FileUtils.ln_s(target, File.join(home, name)) }
+    end
+
+    # @param name [String] relative to the temp home
+    # @return [String]
+    def home_file(name) = File.join(home, name)
+
+    its(:vacated) { is_expected.to eq([legacy]) }
+    its(:filled) { is_expected.to eq([agents_file("AGENTS.md")]) }
+    it { is_expected.not_to be_none }
+    it { is_expected.not_to exist(legacy) }
+    it { is_expected.not_to exist(home_file("straight")) }
+    it { is_expected.to exist(home_file("through-target")) }
+    it { is_expected.to exist(agents_file("AGENTS.md")) }
+    it { is_expected.to exist(home_file("elsewhere")) }
+    it { is_expected.not_to exist(home_file("missing")) }
+    it { is_expected.not_to exist(home_file("loop-a")) }
+    it { is_expected.not_to exist(File.join(tmp, "no", "such", "dir")) }
+
+    describe "when nothing moved" do
+      subject(:moves) { described_class.none }
+
+      it { is_expected.to be_none }
+      it { is_expected.to exist(home_file("straight")) }
+      it { is_expected.not_to exist(home_file("through-target")) }
+    end
+
+    describe "when the old file was removed" do
+      subject(:moves) { described_class.none.with(from: legacy) }
+
+      its(:filled) { is_expected.to be_empty }
+      it { is_expected.not_to exist(home_file("straight")) }
     end
   end
 end

@@ -47,7 +47,7 @@ module Agent
 
           copier = Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], selection:)
           copier.call
-          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems], selection:, vacated: copier.vacated) if options[:setup]
+          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems], selection:, moves: copier.moves) if options[:setup]
           Copier::PathHint.new(paths:, reporter:).call if selection.include?(Selection::CORE)
         end
 
@@ -57,10 +57,10 @@ module Agent
         # @param overwrite [Boolean] repoint links that aim somewhere else
         # @param gems [Boolean] install the gems agents rely on
         # @param selection [Selection]
-        # @param vacated [Array<String>] what the copy moved out of the way, see {Copier#vacated}
+        # @param moves [Copier::Moves] what the copy step moved or removed, see {Copier#moves}
         # @return [void]
-        def link(dry_run:, overwrite:, gems:, selection:, vacated:)
-          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems), selection:, vacated:).call
+        def link(dry_run:, overwrite:, gems:, selection:, moves:)
+          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems), selection:, moves:).call
         end
 
         # @param options [Hash{Symbol => Boolean, nil}]
