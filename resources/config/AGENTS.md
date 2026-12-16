@@ -81,7 +81,7 @@ SOLID, as small modules behind a facade:
 
 ### Breaking changes live in the README
 
-A project declares its breaking changes in `README.md`, under `## Latest Release: Backwards Compatibility`, near the top. There is no separate changelog section.
+If a new version of a project has breaking changes, the project declares them in `README.md`, under `## Latest Release: Backward Compatibility`, near the top. There is no separate changelog section.
 
 - One `> [!WARNING]` alert holds a collapsed `<details>` toggle. The toggle goes inside the alert, never the reverse: inside a toggle, GitHub shows `[!WARNING]` as plain text.
 - One `**Breaking changes between A → B**` section per release, newest first. A release adds its section and moves the summary's upper version.
