@@ -388,6 +388,22 @@ RSpec.describe Agent::Sync::Linker do
       linker.call
       expect(output).to include("~/.agents/config/AGENTS.md exists and is not a symlink, left untouched")
     end
+
+    # --overwrite: the copy step left the edited file for this step to save.
+    describe "when forced" do
+      let(:force) { true }
+
+      before { linker.call }
+
+      it { expect(File.read(at(".agents/config/AGENTS.md.backup.on.#{today}"))).to eq("edited by hand\n") }
+      it { expect(File.readlink(at(".agents/config/AGENTS.md"))).to eq("../../.agents/AGENTS.md") }
+    end
+
+    describe "when ~/.agents/AGENTS.md is missing" do
+      let(:files) { super().except(".agents/AGENTS.md") }
+
+      it { expect { linker.call }.to raise_error(described_class::MissingSourceError, /run `agent-sync install --agents-md`/) }
+    end
   end
 
   describe "when CODEX_HOME and XDG_CONFIG_HOME point elsewhere" do

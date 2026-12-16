@@ -10,8 +10,14 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
   let(:claude) { File.join(home, ".claude") }
   let(:work) { expand_path("work") }
   let(:flags) { "--no-sources --no-gems" }
+  # Files already in the home before the run, as path => content.
+  let(:existing) { {} }
 
   before do
+    existing.each do |rel, body|
+      FileUtils.mkdir_p(File.dirname(File.join(home, rel)))
+      File.write(File.join(home, rel), body)
+    end
     FileUtils.mkdir_p(File.join(work, "skills", "tidy"))
     File.write(File.join(work, "skills", "tidy", "SKILL.md"), "---\nname: tidy\n---\n")
     # CODEX_HOME and XDG_CONFIG_HOME are pinned too: a developer's own would
@@ -53,6 +59,20 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     it { is_expected.to have_exit_status(0) }
     it { expect(Dir).to exist(File.join(agents, "skills")) }
     it { expect(File).not_to exist(File.join(agents, "context")) }
+  end
+
+  # An install before 3.1: the instructions are a real, edited file at
+  # ~/.agents/config/AGENTS.md, and a dated backup from an earlier run sits
+  # beside ~/AGENTS.md.
+  describe "when upgrading an install that kept AGENTS.md in ~/.agents/config" do
+    let(:backup) { File.join(home, "AGENTS.md.backup.on.2026-01-01") }
+    let(:existing) { { ".agents/config/AGENTS.md" => "edited by hand\n", "AGENTS.md.backup.on.2026-01-01" => "an old backup\n" } }
+
+    it { is_expected.to have_exit_status(0) }
+    it { expect(File.read(File.join(agents, "AGENTS.md"))).to eq("edited by hand\n") }
+    it { expect(File.readlink(File.join(agents, "config", "AGENTS.md"))).to eq("../../.agents/AGENTS.md") }
+    it { expect(File.read(File.join(home, "AGENTS.md"))).to eq("edited by hand\n") }
+    it { expect(File.read(backup)).to eq("an old backup\n") }
   end
 
   describe "when sources run and no configuration exists yet" do
