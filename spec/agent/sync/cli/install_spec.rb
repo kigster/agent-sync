@@ -14,7 +14,10 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
   before do
     FileUtils.mkdir_p(File.join(work, "skills", "tidy"))
     File.write(File.join(work, "skills", "tidy", "SKILL.md"), "---\nname: tidy\n---\n")
-    { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => claude, "AGENT_SYNC_ROOT" => work }
+    # CODEX_HOME and XDG_CONFIG_HOME are pinned too: a developer's own would
+    # otherwise send the instruction links out of the temp home.
+    { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => claude, "AGENT_SYNC_ROOT" => work,
+      "CODEX_HOME" => File.join(home, ".codex"), "XDG_CONFIG_HOME" => File.join(home, ".config") }
       .each { |name, value| set_environment_variable(name, value) }
     run_command_and_stop("agent-sync install #{flags}", fail_on_error: false)
   end
@@ -24,6 +27,10 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
   it { expect(File).to be_executable(File.join(agents, "bin", "pr-review-labels")) }
   it { expect(File).to be_symlink(File.join(claude, "CLAUDE.md")) }
   it { expect(File).to be_symlink(File.join(home, "AGENTS.md")) }
+  it { expect(File).to be_file(File.join(agents, "AGENTS.md")) }
+  it { expect(File).to be_symlink(File.join(home, ".codex", "AGENTS.md")) }
+  it { expect(File).to be_symlink(File.join(home, ".config", "opencode", "AGENTS.md")) }
+  it { expect(File).to be_symlink(File.join(agents, "config", "AGENTS.md")) }
 
   describe "when run with --no-setup" do
     let(:flags) { "--no-sources --no-gems --no-setup" }

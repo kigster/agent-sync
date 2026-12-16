@@ -8,10 +8,10 @@ RSpec::Matchers.define_negated_matcher :not_change, :change unless RSpec::Matche
 RSpec.describe Agent::Sync::Copier do
   subject(:summary) { copier.call }
 
-  let(:copier) { described_class.new(paths:, reporter:, dry_run:, force:, only:) }
+  let(:copier) { described_class.new(paths:, reporter:, dry_run:, force:, selection:) }
   let(:dry_run) { false }
   let(:force) { false }
-  let(:only) { [] }
+  let(:selection) { Agent::Sync::Selection.everything }
   let(:tmp) { File.realpath(Dir.mktmpdir("copier")) }
   let(:home) { File.join(tmp, "home") }
   let(:gem_root) { File.join(tmp, "gem") }
@@ -71,7 +71,7 @@ RSpec.describe Agent::Sync::Copier do
       before { copier.call }
 
       it "flattens resources and the work dir into the layout Linker expects" do
-        expect(installed).to include("config/AGENTS.md", "context/about.md",
+        expect(installed).to include("AGENTS.md", "context/about.md",
                                      "skills/create-plan/SKILL.md", "plugins/a-bundle/plugin.json",
                                      "bin/setup-worktree", "bin/pr-review-labels")
       end
@@ -114,7 +114,7 @@ RSpec.describe Agent::Sync::Copier do
   describe "a second install" do
     before do
       first_install
-      File.write(agents_file("config/AGENTS.md"), "edited by hand\n")
+      File.write(agents_file("AGENTS.md"), "edited by hand\n")
       File.write(agents_file("context/about.md"), "edited by hand\n")
     end
 
@@ -123,7 +123,7 @@ RSpec.describe Agent::Sync::Copier do
     its(:conflicts) { is_expected.to eq(1) }
 
     describe "what it leaves alone" do
-      subject { [agents_file("config/AGENTS.md"), agents_file("context/about.md")].map { File.read(it) } }
+      subject { [agents_file("AGENTS.md"), agents_file("context/about.md")].map { File.read(it) } }
 
       before { copier.call }
 
@@ -135,7 +135,7 @@ RSpec.describe Agent::Sync::Copier do
 
       before { copier.call }
 
-      it { is_expected.to include("config/AGENTS.md already there, pass --force to replace it") }
+      it { is_expected.to include("AGENTS.md already there, pass --force to replace it") }
       it { is_expected.to include("context nothing new, 1 already there") }
       it { is_expected.to include("Nothing already installed was replaced") }
     end
@@ -221,30 +221,44 @@ RSpec.describe Agent::Sync::Copier do
     before { copier.call }
 
     describe "when only plugins" do
-      let(:only) { %i[plugins] }
+      let(:selection) { Agent::Sync::Selection.only(:plugins) }
 
       it { is_expected.to eq(%w[plugins]) }
     end
 
     describe "when skills and plugins" do
-      let(:only) { %w[skills plugins] }
+      let(:selection) { Agent::Sync::Selection.only(:skills, :plugins) }
 
       it { is_expected.to eq(%w[plugins skills]) }
     end
 
     describe "when only plugins and no skills were built" do
-      let(:only) { %i[plugins] }
+      let(:selection) { Agent::Sync::Selection.only(:plugins) }
 
       before { FileUtils.rm_rf(paths.skills) }
 
       it { is_expected.to eq(%w[plugins]) }
     end
-  end
 
-  describe "an unknown selection" do
-    let(:only) { %i[agents] }
+    describe "when only AGENTS.md and no skills were built" do
+      let(:selection) { Agent::Sync::Selection.only(:agents_md) }
 
-    it { expect { copier }.to raise_error(Agent::Sync::UsageError, "cannot copy only agents") }
+      before { FileUtils.rm_rf(paths.skills) }
+
+      it { is_expected.to eq(%w[AGENTS.md]) }
+    end
+
+    describe "when everything except skills" do
+      let(:selection) { Agent::Sync::Selection.except(:skills) }
+
+      it { is_expected.to eq(%w[AGENTS.md bin context plugins]) }
+    end
+
+    describe "when everything except AGENTS.md" do
+      let(:selection) { Agent::Sync::Selection.except(:agents_md) }
+
+      it { is_expected.to eq(%w[bin context plugins skills]) }
+    end
   end
 
   describe "when the build produced no skills" do

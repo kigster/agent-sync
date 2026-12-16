@@ -10,7 +10,7 @@ require "tmpdir"
 RSpec.describe Agent::Sync::Linker do
   subject(:summary) { linker.call }
 
-  let(:linker) { described_class.new(paths:, reporter:, dry_run:, force:, runner:) }
+  let(:linker) { described_class.new(paths:, reporter:, dry_run:, force:, runner:, selection:) }
   let(:home) { Dir.mktmpdir("linker-home") }
   let(:paths) do
     Agent::Sync::Paths.new(resources: home, work: home, agents: at(".agents"), claude: at(".claude"), home:)
@@ -20,12 +20,13 @@ RSpec.describe Agent::Sync::Linker do
   let(:dry_run) { false }
   let(:force) { false }
   let(:runner) { class_double(Kernel, system: true) }
+  let(:selection) { Agent::Sync::Selection.everything }
   let(:today) { Date.today.iso8601 }
   let(:output) { err.string }
   # One of everything the copy puts in ~/.agents, as path => content.
   let(:files) do
     {
-      ".agents/config/AGENTS.md" => "# instructions\n",
+      ".agents/AGENTS.md" => "# instructions\n",
       ".agents/agents/yoda-writer.md" => "# a specialist\n",
       ".agents/commands/plan-run.md" => "# a command\n",
       ".agents/context/about.md" => "# reference\n",
@@ -54,15 +55,36 @@ RSpec.describe Agent::Sync::Linker do
   def at(rel) = File.join(home, rel)
 
   describe "when the home is fresh" do
-    it { is_expected.to have_attributes(linked: 7, already: 0, skipped: 1, pruned: 0, conflicts: 0) }
+    it { is_expected.to have_attributes(linked: 12, already: 0, skipped: 1, pruned: 0, conflicts: 0) }
     it { is_expected.not_to be_conflicts }
 
-    describe "the links it writes" do
-      subject { %w[AGENTS.md .claude/CLAUDE.md .claude/commands .claude/skills].map { File.readlink(at(it)) } }
+    describe "the instruction links it writes" do
+      subject { instruction_links.to_h { [it, File.readlink(at(it))] } }
+
+      let(:expected) do
+        { "AGENTS.md" => ".agents/AGENTS.md",
+          ".claude/CLAUDE.md" => "../.agents/AGENTS.md",
+          ".codex/AGENTS.md" => "../.agents/AGENTS.md",
+          ".config/AGENTS.md" => "../.agents/AGENTS.md",
+          ".config/opencode/AGENTS.md" => "../../.agents/AGENTS.md",
+          ".config/agents/AGENTS.md" => "../../.agents/AGENTS.md",
+          ".agents/config/AGENTS.md" => "../../.agents/AGENTS.md" }
+      end
+      let(:instruction_links) { expected.keys }
 
       before { linker.call }
 
-      it { is_expected.to eq(%w[.agents/config/AGENTS.md ../.agents/config/AGENTS.md ../.agents/commands ../.agents/skills]) }
+      it { is_expected.to eq(expected) }
+
+      it { expect(instruction_links.map { File.read(at(it)) }).to all(eq("# instructions\n")) }
+    end
+
+    describe "the shared folder links it writes" do
+      subject { %w[.claude/commands .claude/skills].map { File.readlink(at(it)) } }
+
+      before { linker.call }
+
+      it { is_expected.to eq(%w[../.agents/commands ../.agents/skills]) }
     end
 
     # config holds AGENTS.md, which already reaches Claude as CLAUDE.md.
@@ -94,7 +116,8 @@ RSpec.describe Agent::Sync::Linker do
 
       it { is_expected.to include("~/.claude/commands -> ../.agents/commands") }
       it { is_expected.to include("config not shared") }
-      it { is_expected.to include("linked 7   already 0   skipped 1   pruned 0   conflicts 0") }
+      it { is_expected.to include("~/.config/opencode/AGENTS.md -> ../../.agents/AGENTS.md") }
+      it { is_expected.to include("linked 12   already 0   skipped 1   pruned 0   conflicts 0") }
       it { is_expected.not_to include("left alone") }
     end
   end
@@ -102,7 +125,7 @@ RSpec.describe Agent::Sync::Linker do
   describe "when it has already run once" do
     before { linker.call }
 
-    it { is_expected.to have_attributes(linked: 0, already: 7, conflicts: 0) }
+    it { is_expected.to have_attributes(linked: 0, already: 12, conflicts: 0) }
   end
 
   # On a machine set up the old way ~/.agents is a link to a checkout, and a
@@ -113,7 +136,7 @@ RSpec.describe Agent::Sync::Linker do
     end
     let(:links) { { ".agents" => "checkout", ".claude/skills/gone" => "../../checkout/skills/gone" } }
 
-    it { is_expected.to have_attributes(linked: 7, pruned: 1, conflicts: 0) }
+    it { is_expected.to have_attributes(linked: 12, pruned: 1, conflicts: 0) }
   end
 
   describe "the gems it installs" do
@@ -134,7 +157,7 @@ RSpec.describe Agent::Sync::Linker do
   describe "when ~/AGENTS.md is a real file" do
     let(:files) { super().merge("AGENTS.md" => "my own instructions\n") }
 
-    it { is_expected.to have_attributes(linked: 7, conflicts: 0) }
+    it { is_expected.to have_attributes(linked: 12, conflicts: 0) }
 
     describe "the saved copy" do
       subject { File.read(at("AGENTS.md.backup.on.#{today}")) }
@@ -149,7 +172,7 @@ RSpec.describe Agent::Sync::Linker do
 
       before { linker.call }
 
-      it { is_expected.to eq(".agents/config/AGENTS.md") }
+      it { is_expected.to eq(".agents/AGENTS.md") }
     end
 
     describe "the report" do
@@ -195,7 +218,7 @@ RSpec.describe Agent::Sync::Linker do
     before { linker.call }
 
     it { is_expected.to eq("my own claude md\n") }
-    it { expect(File.readlink(at(".claude/CLAUDE.md"))).to eq("../.agents/config/AGENTS.md") }
+    it { expect(File.readlink(at(".claude/CLAUDE.md"))).to eq("../.agents/AGENTS.md") }
   end
 
   # Only the two instruction links move anything aside. The alternative is
@@ -203,7 +226,7 @@ RSpec.describe Agent::Sync::Linker do
   describe "when a real file sits where a shared folder goes" do
     let(:files) { super().merge(".claude/context" => "a real file where a folder goes\n") }
 
-    it { is_expected.to have_attributes(linked: 6, conflicts: 1) }
+    it { is_expected.to have_attributes(linked: 11, conflicts: 1) }
     it { is_expected.to be_conflicts }
 
     describe "the file" do
@@ -223,19 +246,19 @@ RSpec.describe Agent::Sync::Linker do
   describe "when ~/AGENTS.md resolves to nothing" do
     subject { File.readlink(at("AGENTS.md")) }
 
-    let(:links) { { "AGENTS.md" => ".agents/AGENTS.md" } }
+    let(:links) { { "AGENTS.md" => ".agents/gone/AGENTS.md" } }
 
     before { linker.call }
 
-    it { is_expected.to eq(".agents/config/AGENTS.md") }
-    it { expect(output).to include("~/AGENTS.md repointed from .agents/AGENTS.md, which resolved to nothing") }
+    it { is_expected.to eq(".agents/AGENTS.md") }
+    it { expect(output).to include("~/AGENTS.md repointed from .agents/gone/AGENTS.md, which resolved to nothing") }
   end
 
   describe "when a link points somewhere else that exists" do
     let(:files) { super().merge("elsewhere/README.md" => "someone else's\n") }
     let(:links) { { ".claude/context" => "../elsewhere" } }
 
-    it { is_expected.to have_attributes(linked: 6, conflicts: 1) }
+    it { is_expected.to have_attributes(linked: 11, conflicts: 1) }
 
     describe "the link" do
       subject { File.readlink(at(".claude/context")) }
@@ -280,7 +303,7 @@ RSpec.describe Agent::Sync::Linker do
         ".agents/skills/broken" => "missing" }
     end
 
-    it { is_expected.to have_attributes(linked: 7, pruned: 1, conflicts: 1) }
+    it { is_expected.to have_attributes(linked: 12, pruned: 1, conflicts: 1) }
 
     describe "the link to a skill ~/.agents no longer has" do
       subject { File.symlink?(at(".claude/skills/gone")) }
@@ -322,7 +345,7 @@ RSpec.describe Agent::Sync::Linker do
   describe "when a folder that is not descended into is a real directory" do
     let(:files) { super().merge(".claude/context/notes.md" => "# mine\n") }
 
-    it { is_expected.to have_attributes(linked: 6, skipped: 2, conflicts: 0) }
+    it { is_expected.to have_attributes(linked: 11, skipped: 2, conflicts: 0) }
   end
 
   describe "when ~/.agents does not exist" do
@@ -340,9 +363,84 @@ RSpec.describe Agent::Sync::Linker do
   end
 
   describe "when ~/.agents has no AGENTS.md" do
-    let(:files) { super().except(".agents/config/AGENTS.md") }
+    let(:files) { super().except(".agents/AGENTS.md") }
 
     it { expect { linker.call }.to raise_error(described_class::MissingSourceError, /no AGENTS.md/) }
+
+    describe "when the run leaves AGENTS.md out" do
+      let(:selection) { Agent::Sync::Selection.except(:agents_md) }
+
+      it { is_expected.to have_attributes(linked: 5, conflicts: 0) }
+      it { expect { linker.call }.not_to(change { File.exist?(at("AGENTS.md")) }) }
+    end
+  end
+
+  # An old install leaves the instructions as a real file at
+  # ~/.agents/config/AGENTS.md. The copy moves it; when it could not (the file
+  # held edits), the compat link is a conflict, and the file stays.
+  describe "when ~/.agents/config/AGENTS.md is still a real file" do
+    let(:files) { super().merge(".agents/config/AGENTS.md" => "edited by hand\n") }
+
+    it { is_expected.to have_attributes(linked: 11, conflicts: 1) }
+    it { expect { linker.call }.not_to(change { File.read(at(".agents/config/AGENTS.md")) }) }
+
+    it "says so" do
+      linker.call
+      expect(output).to include("~/.agents/config/AGENTS.md exists and is not a symlink, left untouched")
+    end
+  end
+
+  describe "when CODEX_HOME and XDG_CONFIG_HOME point elsewhere" do
+    subject { %w[codex/AGENTS.md xdg/AGENTS.md xdg/opencode/AGENTS.md xdg/agents/AGENTS.md].map { File.readlink(at(it)) } }
+
+    let(:paths) do
+      Agent::Sync::Paths.new(resources: home, work: home, agents: at(".agents"), claude: at(".claude"), home:,
+                             codex: at("codex"), config_home: at("xdg"))
+    end
+
+    before { linker.call }
+
+    it { is_expected.to eq(%w[../.agents/AGENTS.md ../.agents/AGENTS.md ../../.agents/AGENTS.md ../../.agents/AGENTS.md]) }
+    it { expect(File.exist?(at(".codex"))).to be(false) }
+    it { expect(File.exist?(at(".config"))).to be(false) }
+  end
+
+  describe "when only AGENTS.md is selected" do
+    let(:selection) { Agent::Sync::Selection.only(:agents_md) }
+
+    it { is_expected.to have_attributes(linked: 7, skipped: 0, conflicts: 0) }
+    it { expect { linker.call }.not_to(change { File.exist?(at(".claude/skills")) }) }
+
+    it "installs no gems" do
+      linker.call
+      expect(runner).not_to have_received(:system)
+    end
+  end
+
+  describe "when only skills are selected" do
+    let(:selection) { Agent::Sync::Selection.only(:skills) }
+
+    it { is_expected.to have_attributes(linked: 5) }
+    it { expect { linker.call }.not_to(change { File.exist?(at("AGENTS.md")) }) }
+  end
+
+  describe "when it is a dry run on a fresh home" do
+    subject { output }
+
+    let(:dry_run) { true }
+
+    let(:lines) do
+      ["~/AGENTS.md -> .agents/AGENTS.md", "~/.claude/CLAUDE.md -> ../.agents/AGENTS.md",
+       "~/.codex/AGENTS.md -> ../.agents/AGENTS.md", "~/.config/AGENTS.md -> ../.agents/AGENTS.md",
+       "~/.config/opencode/AGENTS.md -> ../../.agents/AGENTS.md", "~/.config/agents/AGENTS.md -> ../../.agents/AGENTS.md",
+       "~/.agents/config/AGENTS.md -> ../../.agents/AGENTS.md"]
+    end
+
+    before { linker.call }
+
+    it { is_expected.to include(*lines) }
+
+    it { expect(File.exist?(at(".codex"))).to be(false) }
   end
 
   describe described_class::RelativeTarget do
