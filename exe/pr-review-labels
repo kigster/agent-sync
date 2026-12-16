@@ -4,7 +4,7 @@
 # pr-review-labels — put review labels on a GitHub pull request.
 #
 #   pr-review-labels <pr-url> start                     # review-in-progress
-#   pr-review-labels <pr-url> verdict approved          # or passed, ok-not-perfect, rejected
+#   pr-review-labels <pr-url> verdict approved          # or passed, rejected
 #   pr-review-labels <pr-url> opsec ok                  # or issue
 #   pr-review-labels <pr-url> risk low                  # or human
 #   pr-review-labels <pr-url> show                      # print the labels on the PR
@@ -46,7 +46,6 @@ module PrReviewLabels
     ["review-in-progress", "FFBE20", "A reviewer has started and has not reached a verdict yet"],
     ["review-approved", "0e8a16", "High quality and green CI, nothing to fix"],
     ["review-passed", "E8E890", "Nothing blocks, but the PR could be better"],
-    ["review-ok-not-perfect", "E8E890", "Nothing blocks, but more than five 🤔 points (openlanes)"],
     ["review-rejected", "b60205", "The review has an open 🔴, 🛑 or 🚫"],
     ["review-opsec-ok", "0e8a16", "The security pass found no exploitable holes or leaked secrets"],
     ["review-opsec-issue", "FF9050", "The security pass found a hole or a secret that must be fixed"],
@@ -55,7 +54,8 @@ module PrReviewLabels
   ].map { |name, color, description| [name, Label.new(name: name, color: color, description: description).freeze] }.to_h.freeze
 
   # Labels that hold at most one member at a time. The verdict group also
-  # clears the ready-for-merge / do-not-merge pair these labels replace.
+  # clears the labels these replaced: the ready-for-merge / do-not-merge pair,
+  # and review-ok-not-perfect, which review-passed now covers.
   GROUPS = {
     verdict: ["review-in-progress", "review-approved", "review-passed", "review-ok-not-perfect", "review-rejected",
               "ready for merge", "do not merge"].freeze,
@@ -72,7 +72,6 @@ module PrReviewLabels
     ["start", nil] => "review-in-progress",
     ["verdict", "approved"] => "review-approved",
     ["verdict", "passed"] => "review-passed",
-    ["verdict", "ok-not-perfect"] => "review-ok-not-perfect",
     ["verdict", "rejected"] => "review-rejected",
     ["opsec", "ok"] => "review-opsec-ok",
     ["opsec", "issue"] => "review-opsec-issue",
@@ -228,7 +227,7 @@ module PrReviewLabels
     # Exit codes: 0 done, 1 gh failed, 2 bad arguments, 3 a blocking label is in the way.
     USAGE = <<~USAGE
       Usage: pr-review-labels [-n] <pr-url> start
-             pr-review-labels [-n] [--clear-blocking] <pr-url> verdict approved|passed|ok-not-perfect|rejected
+             pr-review-labels [-n] [--clear-blocking] <pr-url> verdict approved|passed|rejected
              pr-review-labels [-n] [--clear-blocking] <pr-url> opsec ok|issue
              pr-review-labels [-n] <pr-url> risk low|human
              pr-review-labels <pr-url> show

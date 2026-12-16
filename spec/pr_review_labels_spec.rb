@@ -12,7 +12,7 @@ require "tmpdir"
 PrReviewLabelsRun = Struct.new(:out, :err, :code)
 
 # Every label the script knows, for a repository that already has them all.
-LABEL_NAMES = %w[review-in-progress review-approved review-passed review-ok-not-perfect review-rejected
+LABEL_NAMES = %w[review-in-progress review-approved review-passed review-rejected
                  review-opsec-ok review-opsec-issue low-risk-ai-mergeable human-should-merge-this].freeze
 
 # `exe/pr-review-labels` is a standalone executable, so it is tested the way
@@ -256,6 +256,27 @@ RSpec.describe "exe/pr-review-labels" do
     its(:err) { is_expected.to include("not a pull request URL") }
   end
 
+  context "when the verdict replaces a retired review-ok-not-perfect" do
+    let(:argv) { [url, "verdict", "passed"] }
+    let(:repo_labels) { ["review-ok-not-perfect", "review-passed"] }
+    let(:pr_labels) { ["review-ok-not-perfect"] }
+
+    before { result }
+
+    its(:code) { is_expected.to eq(0) }
+    it("takes the retired label off") { expect(labels_after).to eq(["review-passed"]) }
+  end
+
+  context "with the retired ok-not-perfect verdict" do
+    let(:argv) { [url, "verdict", "ok-not-perfect"] }
+
+    before { result }
+
+    its(:code) { is_expected.to eq(2) }
+    its(:err) { is_expected.to include("unknown command: verdict ok-not-perfect") }
+    it("fails before calling gh") { expect(state["calls"]).to be_empty }
+  end
+
   context "with an unknown verdict" do
     let(:argv) { [url, "verdict", "maybe"] }
 
@@ -310,7 +331,6 @@ RSpec.describe "exe/pr-review-labels" do
     %w[start] => "review-in-progress",
     %w[verdict approved] => "review-approved",
     %w[verdict passed] => "review-passed",
-    %w[verdict ok-not-perfect] => "review-ok-not-perfect",
     %w[verdict rejected] => "review-rejected",
     %w[opsec ok] => "review-opsec-ok",
     %w[opsec issue] => "review-opsec-issue",
