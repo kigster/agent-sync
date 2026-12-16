@@ -489,7 +489,7 @@ RSpec.describe Agent::Sync::Copier do
     it "keeps the edited text, as a real file in the new place" do
       copier.call
       expect([File.symlink?(agents_file("AGENTS.md")), File.read(agents_file("AGENTS.md"))]).to eq([false, "edited by hand\n"])
-      expect(output).to include("AGENTS.md was a link to config/AGENTS.md, moved the file into its place")
+      expect(output).to include("AGENTS.md was a link to config/AGENTS.md, moved config/AGENTS.md into its place")
     end
 
     describe "when forced" do

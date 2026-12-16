@@ -116,12 +116,29 @@ module Agent
         # @param target [String]
         # @return [Summary]
         def replace(entry, target)
+          save_edits(entry, target)
           unless dry_run
             FileUtils.rm_rf(target)
             entry.directory? ? copy_items(entry, target) : Tree.copy(entry.source, target)
           end
           reporter.ok("#{entry.label} #{dim("<- #{entry.origin}")}")
           Summary.zero.with(copied: 1)
+        end
+
+        # A single installed file that differs from the one shipped holds
+        # somebody's edits, and --overwrite asks for the shipped text, not for
+        # those edits to vanish: they are moved aside under a {BackupName}.
+        #
+        # @param entry [Entry, Bundle]
+        # @param target [String]
+        # @return [void]
+        def save_edits(entry, target)
+          return if entry.directory? || File.symlink?(target) || !File.file?(target)
+          return if FileUtils.compare_file(entry.source, target)
+
+          saved = BackupName.free(target)
+          FileUtils.mv(target, saved) unless dry_run
+          reporter.warn("#{entry.label} held edits, saved as #{File.basename(saved)}")
         end
 
         # @param entry [Entry, Bundle]

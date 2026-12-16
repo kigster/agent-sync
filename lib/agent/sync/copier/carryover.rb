@@ -33,12 +33,11 @@ module Agent
         # @return [Summary] one conflict when the old file had to stay, else zero
         def call
           return Summary.zero unless File.file?(legacy) && !File.symlink?(legacy)
-          return into_free_place unless File.exist?(target) || File.symlink?(target)
+          return from_link if File.symlink?(target)
+          return into_free_place unless File.exist?(target)
           return remove("matches AGENTS.md") if same?(target)
-          return aside("differs from AGENTS.md") if force
 
-          reporter.warn("#{LABEL} differs from AGENTS.md, left in place; pass --overwrite to save it aside and link it")
-          Summary.zero.with(conflicts: 1)
+          differs
         end
 
         private
@@ -60,6 +59,31 @@ module Agent
 
         # @return [String] ~/.agents/AGENTS.md
         def target = paths.agents_md
+
+        # ~/.agents/AGENTS.md is a link, which is never a second copy: one that
+        # resolves to the old file (made by hand) or to nothing is replaced by
+        # the old file itself; one that leads elsewhere is a conflict.
+        #
+        # @return [Summary]
+        def from_link
+          return differs if File.exist?(target) && !File.identical?(legacy, target)
+
+          what = File.exist?(target) ? "a link to #{LABEL}" : "a dangling link"
+          unless dry_run
+            FileUtils.rm(target)
+            FileUtils.mv(legacy, target)
+          end
+          reporter.ok("AGENTS.md was #{what}, moved #{LABEL} into its place")
+          Summary.zero
+        end
+
+        # @return [Summary]
+        def differs
+          return aside("differs from AGENTS.md") if force
+
+          reporter.warn("#{LABEL} differs from AGENTS.md, left in place; pass --overwrite to save it aside and link it")
+          Summary.zero.with(conflicts: 1)
+        end
 
         # ~/.agents/AGENTS.md is not there yet: the shipped text needs no
         # saving, an edited one moves, unless --overwrite asked for the shipped
@@ -94,8 +118,9 @@ module Agent
         end
 
         # @param other [String]
-        # @return [Boolean] whether other exists and holds the old file's bytes
-        def same?(other) = File.file?(other) && FileUtils.compare_file(legacy, other)
+        # @return [Boolean] whether other is a separate file holding the old
+        #   file's bytes; the old file itself, reached some other way, is not
+        def same?(other) = File.file?(other) && !File.identical?(legacy, other) && FileUtils.compare_file(legacy, other)
       end
     end
   end
