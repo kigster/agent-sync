@@ -35,7 +35,7 @@ module Agent
           reporter.say
 
           # Read before the wipe, because the manifest lives in staging. The
-          # new record starts empty under --force, but forgetting what was
+          # new record starts empty under --refetch, but forgetting what was
           # installed is not the same as unlinking it, and only the old record
           # knows which of today's leftovers this installer put there.
           previous = Manifest.load(manifest_file)
@@ -101,13 +101,13 @@ module Agent
           return unless force
 
           if executables
-            reporter.say(reporter.paint("--force: wiping .sources for a clean re-clone", 33))
+            reporter.say(reporter.paint("--refetch: wiping .sources for a clean re-clone", 33))
             FileUtils.rm_rf(paths.staging) unless dry_run
           else
             # What a command or framework source's command wrote is the one
             # thing in staging this run cannot rebuild, so wiping it would leave
             # it to the next run to execute again.
-            reporter.say(reporter.paint("--force: wiping .sources, keeping command sources' output (--no-executables)", 33))
+            reporter.say(reporter.paint("--refetch: wiping .sources, keeping command sources' output (--no-executables)", 33))
             configuration.sources.reject(&:runs?).each { FileUtils.rm_rf(Checkout.new(source: it, staging: paths.staging).dir) } unless dry_run
           end
         end

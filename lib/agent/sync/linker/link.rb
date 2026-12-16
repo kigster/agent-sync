@@ -62,7 +62,7 @@ module Agent
           return repoint(dest, want, "#{label} repointed from #{current}, which resolved to nothing") unless File.exist?(dest)
           return repoint(dest, want, "#{label} repointed from #{current}") if context.force
 
-          conflict(:warn, "#{label} points at #{current}, pass --force to repoint it")
+          conflict(:warn, "#{label} points at #{current}, pass --overwrite to repoint it")
         end
 
         # @return [void]

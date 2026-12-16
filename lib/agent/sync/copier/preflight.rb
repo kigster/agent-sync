@@ -90,7 +90,7 @@ module Agent
         def refuse_link
           explain("That is the old arrangement, where ~/.agents was the checkout itself.",
                   "Replacing it with a real directory is what this step is for, but it",
-                  "is not something to do without meaning to: pass --force.")
+                  "is not something to do without meaning to: pass --overwrite.")
           raise LinkedHome, "#{paths.agents} is a symlink to #{File.readlink(paths.agents)}"
         end
 

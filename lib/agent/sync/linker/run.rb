@@ -106,7 +106,7 @@ module Agent
           if summary.conflicts?
             reporter.say
             reporter.say("  #{reporter.paint("Some targets were left alone. Nothing real is ever overwritten;", 33)}")
-            reporter.say("  #{reporter.paint("move them aside yourself, or re-run with --force for wrong symlinks.", 33)}")
+            reporter.say("  #{reporter.paint("move them aside yourself, or re-run with --overwrite for wrong symlinks.", 33)}")
           end
           reporter.say
           summary

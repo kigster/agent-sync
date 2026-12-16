@@ -16,8 +16,8 @@ module Agent
     #
     # A folder already in ~/.agents is compared item by item: a skill, command
     # or bundle not there yet is copied in, one that is there is left alone and
-    # only counted. So a new skill arrives without --force, and an edited one
-    # still needs it.
+    # only counted. So a new skill arrives without --overwrite, and an edited
+    # one still needs it.
     #
     # @example
     #   Agent::Sync::Copier.new(paths: Agent::Sync::Paths.default, reporter: Agent::Sync::Reporter.new).call
@@ -98,7 +98,7 @@ module Agent
         return unless summary.kept_anything? && !force
 
         reporter.say
-        reporter.say("  #{reporter.paint("Nothing already installed was replaced. Re-run with --force to update.", 33)}")
+        reporter.say("  #{reporter.paint("Nothing already installed was replaced. Re-run with --overwrite to update.", 33)}")
       end
     end
   end

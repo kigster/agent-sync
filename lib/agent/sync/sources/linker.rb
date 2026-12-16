@@ -92,7 +92,7 @@ module Agent
         # "which agent wrote over what" failure this tool goes out of its way
         # to avoid.
         #
-        # `--force` is the one override: a real, untracked directory sitting
+        # `--refetch` is the one override: a real, untracked directory sitting
         # where a source wants to install *is* the staleness that flag exists
         # to clear.
         #

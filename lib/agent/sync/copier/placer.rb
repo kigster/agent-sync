@@ -108,7 +108,7 @@ module Agent
         # @param entry [Entry, Bundle]
         # @return [Summary]
         def conflict(entry)
-          reporter.warn("#{entry.label} already there, pass --force to replace it")
+          reporter.warn("#{entry.label} already there, pass --overwrite to replace it")
           Summary.zero.with(conflicts: 1)
         end
 
