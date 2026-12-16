@@ -53,7 +53,9 @@ module Agent
             return false if vacated.include?(spot)
             return File.exist?(path) unless File.symlink?(path)
 
-            path = File.expand_path(File.readlink(path), File.dirname(path))
+            # Relative to the directory the link really sits in, as the kernel
+            # resolves it: through a linked directory, .. leads somewhere else.
+            path = File.expand_path(File.readlink(path), File.dirname(spot))
           end
           false
         end

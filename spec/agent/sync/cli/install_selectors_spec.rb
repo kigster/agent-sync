@@ -137,11 +137,13 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     end
   end
 
-  # Made by hand under the old layout: ~/.agents/AGENTS.md links to the old
-  # file, and ~/AGENTS.md reaches it through a dotfiles link. The carry-over
-  # moves the old file into ~/.agents/AGENTS.md, so the chain still ends at
-  # a file and stays somebody's decision: a conflict, never repointed.
+  # Links a person made, which still lead to a file once the carry-over has
+  # run, so they are somebody's decision: a conflict in both runs, never
+  # repointed.
   ["--agents-md", "--agents-md --dry-run"].each do |selectors|
+    # ~/.agents/AGENTS.md links to the old file, and ~/AGENTS.md reaches it
+    # through a dotfiles link. The carry-over moves the old file into
+    # ~/.agents/AGENTS.md, so the chain still ends at a file.
     describe "when ~/AGENTS.md reaches the old file through a dotfiles link and runs #{selectors}" do
       let(:flags) { selectors }
       let(:existing) { { ".agents/config/AGENTS.md" => "edited by hand\n" } }
@@ -154,6 +156,19 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
       it { is_expected.to have_output(/linked 6   already 0   skipped 0   pruned 0   conflicts 1/) }
       it { is_expected.to have_output(%r{~/AGENTS.md points at dotfiles/AGENTS.md, pass --overwrite to repoint it}) }
       it { expect(File.readlink(at("AGENTS.md"))).to eq("dotfiles/AGENTS.md") }
+    end
+
+    # ~/.claude is a linked dotfiles directory, and CLAUDE.md in it links to
+    # a file one level up from where it really sits, not from ~/.claude.
+    describe "when ~/.claude is a linked directory whose CLAUDE.md links to a file beside it and runs #{selectors}" do
+      let(:flags) { selectors }
+      let(:existing) { { ".agents/config/AGENTS.md" => "edited by hand\n", "dotfiles/mine.md" => "my own\n" } }
+      let(:existing_links) { { ".claude" => "dotfiles/claude", "dotfiles/claude/CLAUDE.md" => "../mine.md" } }
+
+      it { is_expected.to have_exit_status(0) }
+      it { is_expected.to have_output(/linked 6   already 0   skipped 0   pruned 0   conflicts 1/) }
+      it { is_expected.to have_output(%r{~/.claude/CLAUDE.md points at ../mine.md, pass --overwrite to repoint it}) }
+      it { expect(File.readlink(at("dotfiles/claude/CLAUDE.md"))).to eq("../mine.md") }
     end
   end
 

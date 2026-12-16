@@ -34,11 +34,12 @@ module Agent
         # destination is in the way and whether a link there dangles. Under a
         # dry run the copy step moved nothing, so a link into the old
         # ~/.agents/config/AGENTS.md still resolves, where the real run finds
-        # it dangling and repoints it.
+        # it dangling and repoints it. A real run asks the disk, which already
+        # shows the moves.
         #
         # @param path [String]
         # @return [Boolean] whether path leads to a file once the copy step's moves are done
-        def present?(path) = moves.exist?(path)
+        def present?(path) = dry_run ? moves.exist?(path) : File.exist?(path)
       end
     end
   end

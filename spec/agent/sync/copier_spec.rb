@@ -589,8 +589,13 @@ RSpec.describe Agent::Sync::Copier do
       FileUtils.ln_s(".agents", File.join(home, "alias"))
       {
         "straight" => ".agents/config/AGENTS.md", "through-target" => ".agents/AGENTS.md",
-        "loop-a" => "loop-b", "loop-b" => "loop-a", "elsewhere" => ".agents/context/about.md"
-      }.each { |name, target| FileUtils.ln_s(target, File.join(home, name)) }
+        "loop-a" => "loop-b", "loop-b" => "loop-a", "elsewhere" => ".agents/context/about.md",
+        "claude" => "dotfiles/claude", "dotfiles/claude/CLAUDE.md" => "../mine.md"
+      }.each do |name, target|
+        FileUtils.mkdir_p(File.dirname(File.join(home, name)))
+        FileUtils.ln_s(target, File.join(home, name))
+      end
+      write(home, "dotfiles/mine.md", "my own\n")
     end
 
     # @param name [String] relative to the temp home
@@ -608,6 +613,9 @@ RSpec.describe Agent::Sync::Copier do
     it { is_expected.not_to exist(home_file("missing")) }
     it { is_expected.not_to exist(home_file("loop-a")) }
     it { is_expected.not_to exist(File.join(tmp, "no", "such", "dir")) }
+    # claude/CLAUDE.md -> ../mine.md: .. is taken from dotfiles/claude, where
+    # the link really is, not from the home the name passes through.
+    it { is_expected.to exist(home_file("claude/CLAUDE.md")) }
 
     describe "when nothing moved" do
       subject(:moves) { described_class.none }
