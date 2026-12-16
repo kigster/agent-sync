@@ -22,11 +22,10 @@ module Agent
         def call
           RequiredGems.new(context, runner:).call if runner && environment?
           header
-          return context.tally.summary unless source_present?
-
+          present = source_present?
           FileUtils.mkdir_p(paths.claude) unless context.dry_run
           Instructions.new(context).call if instructions?
-          SharedFolders.new(context).call if environment?
+          SharedFolders.new(context).call if present && environment?
           footer(context.tally.summary)
         end
 
@@ -47,7 +46,7 @@ module Agent
         def instructions? = context.selection.include?(:agents_md)
 
         # @return [Boolean] whether this run links the shared folders and installs the gems
-        def environment? = context.selection.any?(Selection::CORE, :skills, :plugins)
+        def environment? = context.selection.environment?
 
         # @return [void]
         def header
@@ -59,9 +58,11 @@ module Agent
 
         # Missing is fatal for a real run and expected for a previewed one: under
         # dry run the copy has not created ~/.agents yet, and refusing to preview
-        # this step because the one before was only previewed helps nobody.
+        # this step because the one before was only previewed helps nobody. The
+        # instruction links are previewed either way; the shared folders need
+        # ~/.agents to list.
         #
-        # @return [Boolean] whether there is anything to link
+        # @return [Boolean] whether ~/.agents is there to link from
         # @raise [MissingSourceError]
         def source_present?
           unless File.directory?(paths.agents)
@@ -70,9 +71,17 @@ module Agent
             reporter.note("#{paths.agents} does not exist yet; the install copy creates it")
             return false
           end
-          missing_agents_md! if instructions? && !File.file?(paths.agents_md)
-
+          check_agents_md! if instructions?
           true
+        end
+
+        # @return [void]
+        # @raise [MissingSourceError] on a real run without ~/.agents/AGENTS.md
+        def check_agents_md!
+          return if File.file?(paths.agents_md)
+          return reporter.note("#{paths.agents_md} is not there yet; the install copy puts it there") if context.dry_run
+
+          missing_agents_md!
         end
 
         # An install from before 3.1 has the file at config/AGENTS.md, and only

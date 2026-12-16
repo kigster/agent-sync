@@ -80,6 +80,10 @@ module Agent
       # @return [Boolean] whether this run covers at least one of them
       def any?(*candidates) = candidates.map { include?(it) }.any?
 
+      # @return [Boolean] whether the run covers anything besides AGENTS.md;
+      #   the source fetch, the shared folder links and the gems need it
+      def environment? = any?(CORE, :skills, :plugins)
+
       # @return [Boolean] whether no selector narrowed the run
       def everything? = mode == :except && parts.empty?
 
