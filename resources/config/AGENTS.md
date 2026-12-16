@@ -223,7 +223,7 @@ Each review ends with exactly one verdict label, and the label follows the resul
 
 ```bash
 pr-review-labels <pr-url> start                    # review-in-progress, while the review runs
-pr-review-labels <pr-url> verdict approved         # or passed, ok-not-perfect, rejected
+pr-review-labels <pr-url> verdict approved         # or passed, rejected
 pr-review-labels <pr-url> opsec ok                 # or issue, from the security pass
 pr-review-labels <pr-url> risk low                 # or human, from the risk call
 pr-review-labels -n <pr-url> verdict passed        # print the gh commands, change nothing
@@ -233,9 +233,8 @@ pr-review-labels --clear-blocking <pr-url> verdict passed   # lift your own revi
 | Label | When it goes on | Colour |
 | --- | --- | --- |
 | `review-in-progress` | A review has started and has not reached a verdict; the verdict replaces it | `#FFBE20` |
-| `review-approved` | Nothing blocks, quality is high and CI is green: nothing to fix | `#0e8a16` |
-| `review-passed` | Nothing blocks, but the PR could be better (it has 🤔 points) | `#E8E890` |
-| `review-ok-not-perfect` | On openlanes, instead of `review-passed`, when there are more than five 🤔 points | `#E8E890` |
+| `review-approved` | Nothing blocks, CI is green, and the PR follows SOLID, is fully tested, well written, and easy to read and understand | `#0e8a16` |
+| `review-passed` | Nothing blocks and CI is green, but the PR is OK rather than great (it has 🤔 points) | `#E8E890` |
 | `review-rejected` | Any 🔴, 🛑 or 🚫 is still open | `#b60205` |
 | `review-opsec-ok` | The security pass found no exploitable hole or leaked secret | `#0e8a16` |
 | `review-opsec-issue` | The security pass found a hole or a secret that must be fixed | `#FF9050` |
@@ -446,6 +445,40 @@ Start at the `postgres-schema` skill for any PostgreSQL work. It carries every r
 Routing turns on one question the project has to answer once: which class the application is. `PG-lax` is non-critical OLTP and the default. `PG-strict` is money, PII or health records. `PG-analytics` is a warehouse. Each has its own skill (`postgres-lax`, `postgres-strict`, `postgres-analytics`) holding the recipes that only make sense for that class, and each assumes the core has already been read.
 
 Write the class into the project's `AGENTS.md` or `CLAUDE.md`. An unstated class means every agent guesses, and they will not all guess the same way.
+
+## **Models: who dispatches and who executes**
+
+Added 2026-12-15. This applies to Claude sessions in every project.
+
+- **The dispatcher** (the main session that plans, designs, delegates and merges) runs **Fable 5.2**.
+- **Every executing sub-agent** runs **Opus 5.5**, **Sonnet** or **Haiku**, chosen by the difficulty of its task. Set the model explicitly on every spawn; never let a sub-agent inherit the dispatcher's model.
+  - **Haiku:** mechanical or docs-only work and its review: a backup, a label or table update, a docs-only pull request, a re-review of a small fix.
+  - **Sonnet:** at the dispatcher's discretion, for work between the two: an ordinary review of one module, an integration or merge chore.
+  - **Opus 5.5:** anything with real judgment in it: building, research, root-cause work, merge resolution, and the review of those.
+- **A sub-agent on Fable 5.2 needs my yes first.** If a task looks hard enough to need it, ask before spawning.
+- A limit I give for one piece of work (for example "at most one Opus sub-agent on this") holds for that work.
+
+## **Two Subagents per Task**
+
+Added 2026-12-15. How the dispatcher drives one task (an issue, or an open PR's review feedback) from code to `main`: **one implementer and one reviewer per PR**, never the same agent.
+
+```mermaid
+flowchart LR
+  I[Implementer: build or fix, push, open PR] --> S[Dispatcher: pr-review-labels start]
+  S --> R[Reviewer, Opus 5.5: emoji review + verdict label]
+  R -->|rejected| F[Implementer: fix, reply Fixed in sha, label review-addressed]
+  F --> R
+  R -->|approved| D[Implementer dismissed]
+  D --> M[Reviewer: rebase on main, resolve conflicts, tests green, merge]
+  M --> X[Reviewer dismissed]
+```
+
+1. **One implementer per PR.** The model follows the task: Haiku for simple, Sonnet for medium, Opus 5.5 for complex (see **Models** above). Have it load the skills that fit, for example the project's own skill, `ruby-cli-tools`, `ruby-conventions`, `rspec:rspec`. It works in its own worktree, claims what it writes (`alock`), answers every existing review thread (fix or rebut), pushes, and reports back. It does not exit for good: the dispatcher keeps it and resumes it (`SendMessage`).
+1. **Label, then review.** The dispatcher runs `pr-review-labels <pr-url> start`, then spawns a **separate reviewer, always Opus 5.5**. The reviewer posts an emoji review and a verdict comment, then sets `verdict`, `opsec` and `risk` with `pr-review-labels`. It also stays resumable.
+1. **Rejected:** the dispatcher hands the 🔴/🛑/🚫 findings to the same implementer. It fixes, pushes, replies `Fixed in <sha>` in each thread, and adds `review-addressed`. The same reviewer then re-reviews, lifting its own block with `--clear-blocking`. Repeat until the reviewer approves.
+1. **Approved:** the implementer is dismissed right away. The reviewer does the merge: it rebases onto `main` (force-push with lease to the PR branch only), resolves conflicts, runs the full checks locally and waits for CI to go green, merges, and confirms the work reached `main` (see **After the merge**). Then the reviewer is dismissed.
+1. **Stacked PRs** merge parent first. The child's reviewer waits, then retargets the child to `main` and rebases it before merging.
+1. **Shared test resources** (one Redis database, one port, one fixture directory): the dispatcher tells every agent to serialize those runs behind one mutex, for example `until mkdir <job-tmp>/rspec.lock; do sleep 15; done; trap 'rmdir …' EXIT`.
 
 ## Concurrent Agents: Claim Before You Write
 
