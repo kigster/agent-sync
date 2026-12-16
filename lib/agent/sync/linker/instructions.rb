@@ -15,9 +15,10 @@ module Agent
       #
       # Each link but the last moves a real file aside first, dated, because a
       # real file there is exactly what stops the instructions reaching an
-      # agent. The last one does not: a real file there is an old install the
-      # copy step could not carry over, and it stays a conflict until a human
-      # looks at it.
+      # agent. The last one does so only under --overwrite: a real file there
+      # is an old install the copy step could not carry over, because it
+      # differs from ~/.agents/AGENTS.md, and it stays a conflict until a
+      # human asks for it to be saved aside.
       class Instructions
         # @param context [Context]
         def initialize(context)
@@ -28,7 +29,8 @@ module Agent
         def call
           reporter.say(reporter.paint("Instructions", 1))
           targets.each { link.call(source: paths.agents_md, dest: it, label: label(it), backup: true) }
-          link.call(source: paths.agents_md, dest: paths.legacy_agents_md, label: label(paths.legacy_agents_md))
+          link.call(source: paths.agents_md, dest: paths.legacy_agents_md, label: label(paths.legacy_agents_md),
+                    backup: context.force)
           reporter.say
         end
 

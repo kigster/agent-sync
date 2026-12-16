@@ -35,6 +35,7 @@ module Agent
         @selection = selection
         @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selection:)
         @placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:)
+        @carryover = Carryover.new(paths:, reporter:, dry_run:, force:)
       end
 
       # @return [Summary] what was copied, left alone, skipped and refused
@@ -46,7 +47,7 @@ module Agent
         header
         preflight.release_link!
         FileUtils.mkdir_p(paths.agents) unless dry_run
-        summary = Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
+        summary = carry_over + Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
         footer(summary)
         summary
       end
@@ -73,6 +74,12 @@ module Agent
 
       # @return [Placer] what installs one row
       attr_reader :placer
+
+      # @return [Carryover] what moves AGENTS.md from where installs before 3.1 put it
+      attr_reader :carryover
+
+      # @return [Summary] what carrying the old config/AGENTS.md over did, when this run copies AGENTS.md
+      def carry_over = selection.include?(:agents_md) ? carryover.call : Summary.zero
 
       # @return [void]
       def header
