@@ -1,32 +1,7 @@
 # frozen_string_literal: true
 
-require "fileutils"
-
 RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
-  subject(:command) { last_command_started }
-
-  let(:home) { expand_path("home") }
-  let(:agents) { File.join(home, ".agents") }
-  let(:claude) { File.join(home, ".claude") }
-  let(:work) { expand_path("work") }
-  let(:flags) { "--no-sources --no-gems" }
-  # Files already in the home before the run, as path => content.
-  let(:existing) { {} }
-
-  before do
-    existing.each do |rel, body|
-      FileUtils.mkdir_p(File.dirname(File.join(home, rel)))
-      File.write(File.join(home, rel), body)
-    end
-    FileUtils.mkdir_p(File.join(work, "skills", "tidy"))
-    File.write(File.join(work, "skills", "tidy", "SKILL.md"), "---\nname: tidy\n---\n")
-    # CODEX_HOME and XDG_CONFIG_HOME are pinned too: a developer's own would
-    # otherwise send the instruction links out of the temp home.
-    { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => claude, "AGENT_SYNC_ROOT" => work,
-      "CODEX_HOME" => File.join(home, ".codex"), "XDG_CONFIG_HOME" => File.join(home, ".config") }
-      .each { |name, value| set_environment_variable(name, value) }
-    run_command_and_stop("agent-sync install #{flags}", fail_on_error: false)
-  end
+  include_context "with an install home"
 
   it { is_expected.to have_exit_status(0) }
   it { expect(File).to exist(File.join(agents, "skills", "tidy", "SKILL.md")) }

@@ -61,6 +61,7 @@ $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "agent/sync"
 require "rspec/its"
 require_relative "support/aruba"
+require_relative "support/install_home"
 
 RSpec.configure do |config|
   config.example_status_persistence_file_path = ".rspec_status"

@@ -354,11 +354,14 @@ RSpec.describe Agent::Sync::Linker do
     it { expect { linker.call }.to raise_error(described_class::MissingSourceError, /does not exist/) }
     it { expect { linker.call }.to raise_error(an_object_having_attributes(exit_code: 66)) }
 
+    # The copy has not created ~/.agents under a dry run either; the
+    # instruction links are still previewed, the shared folders cannot be.
     describe "when it is a dry run" do
       let(:dry_run) { true }
 
-      it { is_expected.to have_attributes(linked: 0, already: 0, skipped: 0, pruned: 0, conflicts: 0) }
+      it { is_expected.to have_attributes(linked: 7, already: 0, skipped: 0, pruned: 0, conflicts: 0) }
       it { expect { linker.call }.to change { output }.to include("does not exist yet") }
+      it { expect { linker.call }.to change { output }.to include("~/.codex/AGENTS.md -> ../.agents/AGENTS.md") }
     end
   end
 
@@ -403,6 +406,14 @@ RSpec.describe Agent::Sync::Linker do
       let(:files) { super().except(".agents/AGENTS.md") }
 
       it { expect { linker.call }.to raise_error(described_class::MissingSourceError, /run `agent-sync install --agents-md`/) }
+    end
+
+    # The copy step would have carried it over; a preview cannot know that.
+    describe "when ~/.agents/AGENTS.md is missing on a dry run" do
+      let(:files) { super().except(".agents/AGENTS.md") }
+      let(:dry_run) { true }
+
+      it { expect { linker.call }.to change { output }.to include("AGENTS.md is not there yet") }
     end
   end
 

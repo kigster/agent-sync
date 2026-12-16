@@ -67,6 +67,12 @@ RSpec.describe Agent::Sync::Selection do
     it { is_expected.not_to be_any(:core, :skills, :plugins) }
   end
 
+  describe "#environment?" do
+    it { expect(described_class.only(:agents_md)).not_to be_environment }
+    it { expect(described_class.only(:agents_md, :plugins)).to be_environment }
+    it { expect(described_class.except(:skills, :plugins)).to be_environment }
+  end
+
   describe ".only" do
     subject(:selection) { described_class.only(*parts) }
 

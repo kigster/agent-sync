@@ -1,0 +1,40 @@
+# frozen_string_literal: true
+
+require "fileutils"
+
+# A throwaway home for `agent-sync install` run in-process: one built skill
+# and one plugin bundle in the work dir, and every directory the command
+# writes to pointed inside the temp tree. CODEX_HOME and XDG_CONFIG_HOME are
+# pinned as well, since a developer's own would send links out of it.
+#
+# `Kernel.system` is stubbed, so a run that reaches `gem install` installs
+# nothing and the example can ask whether it was reached.
+#
+# Set `flags` for the command line and `existing` for files already in the
+# home; the command runs in a `before` that sees both.
+RSpec.shared_context "with an install home" do
+  subject(:command) { last_command_started }
+
+  let(:home) { expand_path("home") }
+  let(:agents) { File.join(home, ".agents") }
+  let(:claude) { File.join(home, ".claude") }
+  let(:work) { expand_path("work") }
+  let(:flags) { "--no-sources --no-gems" }
+  # Files already in the home before the run, as path => content.
+  let(:existing) { {} }
+
+  before do
+    allow(Kernel).to receive(:system).and_return(true)
+    { File.join(work, "skills", "tidy", "SKILL.md") => "---\nname: tidy\n---\n",
+      File.join(work, "plugins", "a-bundle", "plugin.json") => "{}\n" }
+      .merge(existing.transform_keys { File.join(home, it) })
+      .each do |path, body|
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, body)
+      end
+    { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => claude, "AGENT_SYNC_ROOT" => work,
+      "CODEX_HOME" => File.join(home, ".codex"), "XDG_CONFIG_HOME" => File.join(home, ".config") }
+      .each { |name, value| set_environment_variable(name, value) }
+    run_command_and_stop("agent-sync install #{flags}", fail_on_error: false)
+  end
+end
