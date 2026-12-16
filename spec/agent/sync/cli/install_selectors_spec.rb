@@ -108,6 +108,31 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     it { expect(File.read(at(".agents/config/AGENTS.md"))).to eq("edited by hand\n") }
   end
 
+  # The layout an install before 3.1 left: the instructions as a real file in
+  # ~/.agents/config, and the agents linked to it. The carry-over moves or
+  # removes that file before the link step runs, so those links dangle and
+  # are repointed without --overwrite. A dry run moves nothing, and still has
+  # to preview the run that would.
+  {
+    "holds edits" => "edited by hand\n",
+    "is the one the gem ships" => File.read(File.expand_path("../../../../resources/config/AGENTS.md", __dir__))
+  }.each do |what, body|
+    ["--agents-md", "--agents-md --dry-run"].each do |selectors|
+      describe "when the old ~/.agents/config/AGENTS.md #{what}, is linked from three agents and runs #{selectors}" do
+        let(:flags) { selectors }
+        let(:existing) { { ".agents/config/AGENTS.md" => body } }
+        let(:existing_links) do
+          { "AGENTS.md" => ".agents/config/AGENTS.md", ".claude/CLAUDE.md" => "../.agents/config/AGENTS.md",
+            ".codex/AGENTS.md" => "../.agents/config/AGENTS.md" }
+        end
+
+        it { is_expected.to have_exit_status(0) }
+        it { is_expected.to have_output(/linked 7   already 0   skipped 0   pruned 0   conflicts 0/) }
+        it { is_expected.not_to have_output(/pass --overwrite to repoint it|exists and is not a symlink/) }
+      end
+    end
+  end
+
   describe "--help" do
     let(:flags) { "--help" }
 

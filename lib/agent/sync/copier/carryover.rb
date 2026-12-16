@@ -14,6 +14,10 @@ module Agent
       # ~/.agents/AGENTS.md), moves it when the new path is free, and otherwise
       # leaves it where it is: as a conflict, or, under --overwrite, for the
       # link step to save aside with a dated name.
+      #
+      # Whatever it moves or removes it records in {#vacated}, under a dry
+      # run too, so the link step can preview links that lead to the old file
+      # as the dangling links the real run finds.
       class Carryover
         # How the old file is named in the report.
         LABEL = "config/AGENTS.md"
@@ -28,10 +32,16 @@ module Agent
           @reporter = reporter
           @dry_run = dry_run
           @force = force
+          @vacated = []
         end
+
+        # @return [Array<String>] the real paths this run moved or removed, or
+        #   would have under a dry run
+        attr_reader :vacated
 
         # @return [Summary] one conflict when the old file had to stay, else zero
         def call
+          @vacated = []
           return Summary.zero unless File.file?(legacy) && !File.symlink?(legacy)
           return from_link if File.symlink?(target)
           return into_free_place unless File.exist?(target)
@@ -69,6 +79,7 @@ module Agent
           return differs if File.exist?(target) && !File.identical?(legacy, target)
 
           what = File.exist?(target) ? "a link to #{LABEL}" : "a dangling link"
+          vacate
           unless dry_run
             FileUtils.rm(target)
             FileUtils.mv(legacy, target)
@@ -94,6 +105,7 @@ module Agent
           return remove("matches the shipped AGENTS.md") if same?(paths.agents_md_source)
           return aside("holds edits") if force
 
+          vacate
           FileUtils.mv(legacy, target) unless dry_run
           reporter.ok("#{LABEL} moved to AGENTS.md")
           Summary.zero
@@ -112,10 +124,17 @@ module Agent
         # @param why [String]
         # @return [Summary]
         def remove(why)
+          vacate
           FileUtils.rm(legacy) unless dry_run
           reporter.note("#{LABEL} #{why}, removed")
           Summary.zero
         end
+
+        # Records the old file as gone, by its real path, so a link that
+        # reaches it through any route is recognised.
+        #
+        # @return [void]
+        def vacate = vacated << File.realpath(legacy)
 
         # @param other [String]
         # @return [Boolean] whether other is a separate file holding the old

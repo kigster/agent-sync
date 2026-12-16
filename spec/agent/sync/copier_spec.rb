@@ -404,6 +404,7 @@ RSpec.describe Agent::Sync::Copier do
     it { expect(File.exist?(legacy)).to be(false) }
     it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
     it { expect(output).to include("config/AGENTS.md matches the shipped AGENTS.md, removed") }
+    it { expect(copier.vacated).to eq([legacy]) }
   end
 
   describe "upgrading, when the old file holds edits" do
@@ -425,6 +426,7 @@ RSpec.describe Agent::Sync::Copier do
       it { expect(File.read(legacy)).to eq("edited by hand\n") }
       it { expect(File.exist?(agents_file("AGENTS.md"))).to be(false) }
       it { expect(output).to include("config/AGENTS.md moved to AGENTS.md") }
+      it { expect(copier.vacated).to eq([legacy]) }
     end
 
     # --overwrite installs the shipped file, and the edited one stays where
@@ -437,6 +439,7 @@ RSpec.describe Agent::Sync::Copier do
       it { expect(File.read(legacy)).to eq("edited by hand\n") }
       it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
       it { expect(output).to include("config/AGENTS.md holds edits, the link step saves it aside") }
+      it { expect(copier.vacated).to be_empty }
     end
 
     describe "when the run leaves AGENTS.md out" do
@@ -446,6 +449,7 @@ RSpec.describe Agent::Sync::Copier do
 
       it { expect(File.read(legacy)).to eq("edited by hand\n") }
       it { expect(File.exist?(agents_file("AGENTS.md"))).to be(false) }
+      it { expect(copier.vacated).to be_empty }
     end
   end
 
@@ -469,6 +473,11 @@ RSpec.describe Agent::Sync::Copier do
       expect(output).to include("config/AGENTS.md differs from AGENTS.md, left in place")
     end
 
+    it "records nothing as vacated" do
+      copier.call
+      expect(copier.vacated).to be_empty
+    end
+
     describe "when forced" do
       let(:force) { true }
 
@@ -490,6 +499,11 @@ RSpec.describe Agent::Sync::Copier do
       copier.call
       expect([File.symlink?(agents_file("AGENTS.md")), File.read(agents_file("AGENTS.md"))]).to eq([false, "edited by hand\n"])
       expect(output).to include("AGENTS.md was a link to config/AGENTS.md, moved config/AGENTS.md into its place")
+    end
+
+    it "records the old file as vacated" do
+      copier.call
+      expect(copier.vacated).to eq([legacy])
     end
 
     describe "when forced" do

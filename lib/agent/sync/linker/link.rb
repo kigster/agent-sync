@@ -27,7 +27,7 @@ module Agent
           want = RelativeTarget.call(dest:, source:, home: context.paths.home)
           return relink(source, dest, label, want) if File.symlink?(dest)
 
-          if File.exist?(dest)
+          if context.present?(dest)
             # A shared folder is never moved aside on a hunch: the alternative
             # is quietly renaming somebody's whole ~/.claude/skills directory.
             return conflict(:bad, "#{label} exists and is not a symlink, left untouched") unless backup
@@ -59,7 +59,7 @@ module Agent
           # repointing it needs no force: there is nothing on the other end to
           # protect. A moved target leaves exactly this behind, and an agent
           # reading ~/AGENTS.md through it quietly reads no instructions at all.
-          return repoint(dest, want, "#{label} repointed from #{current}, which resolved to nothing") unless File.exist?(dest)
+          return repoint(dest, want, "#{label} repointed from #{current}, which resolved to nothing") unless context.present?(dest)
           return repoint(dest, want, "#{label} repointed from #{current}") if context.force
 
           conflict(:warn, "#{label} points at #{current}, pass --overwrite to repoint it")

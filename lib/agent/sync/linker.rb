@@ -41,13 +41,17 @@ module Agent
       # @param runner [#system, nil] runs `gem install`; nil skips the gems, as refresh and specs do
       # @param selection [Selection] :agents_md makes the instruction links;
       #   any other part makes the shared folder links and installs the gems
-      def initialize(paths:, reporter:, dry_run: false, force: false, runner: Kernel, selection: Selection.everything)
+      # @param vacated [Array<String>] real paths the copy step moved or
+      #   removed, which a dry run treats as gone; see {Copier#vacated}
+      def initialize(paths:, reporter:, dry_run: false, force: false, runner: Kernel, selection: Selection.everything,
+                     vacated: [])
         @paths = paths
         @reporter = reporter
         @dry_run = dry_run
         @force = force
         @runner = runner
         @selection = selection
+        @vacated = vacated
       end
 
       # Each call counts from zero, so one Linker can be run twice and report
@@ -57,7 +61,7 @@ module Agent
       # @raise [MissingSourceError] when ~/.agents is missing on a real run, or
       #   has no AGENTS.md while the run links it
       def call
-        context = Context.new(paths:, reporter:, tally: Tally.new, dry_run:, force:, selection:)
+        context = Context.new(paths:, reporter:, tally: Tally.new, dry_run:, force:, selection:, vacated:)
         Run.new(context, runner:).call
       end
 
@@ -75,6 +79,8 @@ module Agent
       attr_reader :runner
       # @return [Selection]
       attr_reader :selection
+      # @return [Array<String>]
+      attr_reader :vacated
     end
   end
 end
