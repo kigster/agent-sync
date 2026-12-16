@@ -79,6 +79,26 @@ SOLID, as small modules behind a facade:
 - Archive only old text still worth reading, to `docs/decisions/archive/overridden-decisions.<YYYY-MM-DD>.md`; otherwise git history is the record.
 - Short plain bullets; a Mermaid diagram where a picture is faster.
 
+### Breaking changes live in the README
+
+A project declares its breaking changes in `README.md`, under `## Latest Release: Backwards Compatibility`, near the top. There is no separate changelog section.
+
+- One `> [!WARNING]` alert holds a collapsed `<details>` toggle. The toggle goes inside the alert, never the reverse: inside a toggle, GitHub shows `[!WARNING]` as plain text.
+- One `**Breaking changes between A → B**` section per release, newest first. A release adds its section and moves the summary's upper version.
+
+```markdown
+> [!WARNING]
+>
+> <details>
+> <summary><h4>Breaking changes between 2.0.0 → 2.2.0</h4></summary>
+>
+> **Breaking changes between 2.1.1 → 2.2.0**
+>
+> - ...
+>
+> </details>
+```
+
 ## CLI tools (every language)
 
 - A command does the work it is named for: no dry-run default, no `--apply`/`--commit` flags (remove them where found).
