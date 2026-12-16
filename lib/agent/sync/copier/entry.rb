@@ -13,11 +13,14 @@ module Agent
       #   @return [String] the file or directory copied from
       # @!attribute [r] generated
       #   @return [Boolean] whether the sources build makes it, rather than the gem shipping it
-      Entry = Data.define(:label, :source, :generated) do
+      # @!attribute [r] part
+      #   @return [Symbol] the {Selection} part it belongs to, {Selection::CORE} when no selector names it
+      Entry = Data.define(:label, :source, :generated, :part) do
         # @param label [String]
         # @param source [String]
         # @param generated [Boolean]
-        def initialize(label:, source:, generated: false) = super
+        # @param part [Symbol]
+        def initialize(label:, source:, generated: false, part: Selection::CORE) = super
 
         # @return [Boolean] whether the sources build makes it
         def generated? = generated

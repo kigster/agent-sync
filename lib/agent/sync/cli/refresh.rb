@@ -18,7 +18,7 @@ module Agent
 
           # A pulled skill differs from the copy already in ~/.agents, and the
           # copy step leaves existing items alone unless forced.
-          Copier.new(paths:, reporter:, dry_run:, force: true, only: %i[skills plugins]).call
+          Copier.new(paths:, reporter:, dry_run:, force: true, selection: Selection.only(:skills, :plugins)).call
           Linker.new(paths:, reporter:, dry_run:, runner: nil).call
         end
       end

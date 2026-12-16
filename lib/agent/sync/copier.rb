@@ -22,25 +22,18 @@ module Agent
     # @example
     #   Agent::Sync::Copier.new(paths: Agent::Sync::Paths.default, reporter: Agent::Sync::Reporter.new).call
     class Copier
-      # The labels a run can be narrowed to.
-      SELECTABLE = %i[skills plugins].freeze
-
       # @param paths [Paths]
       # @param reporter [Reporter]
       # @param dry_run [Boolean] say what would be copied, write nothing
       # @param force [Boolean] replace what is already installed
-      # @param only [Array<Symbol>] a subset of {SELECTABLE}; empty means everything
-      # @raise [UsageError] when only names something that cannot be selected
-      def initialize(paths:, reporter:, dry_run: false, force: false, only: [])
-        unknown = only.map(&:to_sym) - SELECTABLE
-        raise UsageError, "cannot copy only #{unknown.join(", ")}" if unknown.any?
-
+      # @param selection [Selection] which rows of the copy table this run covers
+      def initialize(paths:, reporter:, dry_run: false, force: false, selection: Selection.everything)
         @paths = paths
         @reporter = reporter
         @dry_run = dry_run
         @force = force
-        @only = only.map(&:to_sym)
-        @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selected: method(:selected?))
+        @selection = selection
+        @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selection:)
         @placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:)
       end
 
@@ -53,7 +46,7 @@ module Agent
         header
         preflight.release_link!
         FileUtils.mkdir_p(paths.agents) unless dry_run
-        summary = Table.for(paths).select { selected?(it.label) }.sum(Summary.zero) { placer.call(it) }
+        summary = Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
         footer(summary)
         summary
       end
@@ -72,8 +65,8 @@ module Agent
       # @return [Boolean]
       attr_reader :force
 
-      # @return [Array<Symbol>]
-      attr_reader :only
+      # @return [Selection]
+      attr_reader :selection
 
       # @return [Preflight] the checks that can stop the run before it copies
       attr_reader :preflight
@@ -81,14 +74,11 @@ module Agent
       # @return [Placer] what installs one row
       attr_reader :placer
 
-      # @param label [String] a copy-table label
-      # @return [Boolean] whether it is part of this run
-      def selected?(label) = only.empty? || only.include?(label.to_sym)
-
       # @return [void]
       def header
         reporter.say
         reporter.say(reporter.paint("Copying #{paths.resources} and #{paths.work} into #{paths.agents}", 1))
+        reporter.say(reporter.paint("selection: #{selection}", 2)) unless selection.everything?
         reporter.say(reporter.paint("dry run: nothing will be written", 33)) if dry_run
         reporter.say
       end

@@ -26,15 +26,15 @@ module Agent
         # @param options [Hash{Symbol => Boolean}] the flags above
         # @return [void]
         def call(**options)
-          only = %i[skills plugins].select { options[it] }
+          selection = Selection.from_flags(options.slice(:skills, :plugins).select { |_, on| on })
           dry_run = options[:dry_run]
           if options[:sources] &&
              assemble(dry_run:, refetch: options[:refetch], executables: options[:executables]) == :seeded
             return
           end
 
-          Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], only:).call
-          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems]) if options[:setup]
+          Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], selection:).call
+          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems], selection:) if options[:setup]
           Copier::PathHint.new(paths:, reporter:).call
         end
 
@@ -43,9 +43,10 @@ module Agent
         # @param dry_run [Boolean]
         # @param overwrite [Boolean] repoint links that aim somewhere else
         # @param gems [Boolean] install the gems agents rely on
+        # @param selection [Selection]
         # @return [void]
-        def link(dry_run:, overwrite:, gems:)
-          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems)).call
+        def link(dry_run:, overwrite:, gems:, selection:)
+          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems), selection:).call
         end
 
         # @param dry_run [Boolean]
