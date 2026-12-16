@@ -30,19 +30,19 @@ agent-sync install              # do it
 
 ## Commands
 
-| Command                             | What it does                                                                                                 |
-| :---------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| Command                             | What it does                                                                                                  |
+| :---------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | `agent-sync install`                | Install the agents and executables, assemble skills and plugins, copy into `~/.agents`, link into `~/.claude` |
-| `agent-sync refresh`                | Pull every source, update the skills and plugins in `~/.agents`, relink. Runs no installers                  |
-| `agent-sync list`                   | Show every source, how it is narrowed, and what it installed                                                 |
-| `agent-sync agents [VERB] [NAME…]`  | `list` (default) what is here, `install` what is missing, or `update` with each entry's `update:` line       |
-| `agent-sync executables [VERB] […]` | The same, for the `executables:` block                                                                       |
-| `agent-sync config install`         | Copy the example configuration to `~/.local/config/openlanes-configuration.yml`, with its JSON schema        |
-| `agent-sync config edit`            | Open the configuration in `$EDITOR`, then validate it                                                        |
-| `agent-sync config validate [FILE]` | Check the configuration (or FILE) against the JSON schema                                                    |
-| `agent-sync examples`               | Print the example configuration                                                                              |
-| `agent-sync version`                | Print the version                                                                                            |
-| `agent-sync completion bash\|zsh`   | Print a shell completion script                                                                              |
+| `agent-sync refresh`                | Pull every source, update the skills and plugins in `~/.agents`, relink. Runs no installers                   |
+| `agent-sync list`                   | Show every source, how it is narrowed, and what it installed                                                  |
+| `agent-sync agents [VERB] [NAME…]`  | `list` (default) what is here, `install` what is missing, or `update` with each entry's `update:` line        |
+| `agent-sync executables [VERB] […]` | The same, for the `executables:` block                                                                        |
+| `agent-sync config install`         | Copy the example configuration to `~/.local/config/openlanes-configuration.yml`, with its JSON schema         |
+| `agent-sync config edit`            | Open the configuration in `$EDITOR`, then validate it                                                         |
+| `agent-sync config validate [FILE]` | Check the configuration (or FILE) against the JSON schema                                                     |
+| `agent-sync examples`               | Print the example configuration                                                                               |
+| `agent-sync version`                | Print the version                                                                                             |
+| `agent-sync completion bash\|zsh`   | Print a shell completion script                                                                               |
 
 Every command that writes takes `-n` / `--dry-run`, and every command takes `-v` (full backtrace on failure) and `--help`.
 
@@ -73,8 +73,27 @@ agent-sync install --no-sources     # skip assembling; copy what is already asse
 agent-sync install --no-setup       # copy into ~/.agents, but do not link into ~/.claude
 agent-sync install --no-executables # run no agent, executable or source installer
 agent-sync install --no-gems        # skip gem install openlanes agent-lock
-agent-sync install --skills         # copy only skills; --plugins likewise; the two combine
 ```
+
+### Choosing what to install
+
+`--[no-]skills`, `--[no-]plugins` and `--[no-]agents-md` pick the parts of a run:
+
+| Flags                        | Installs                                       |
+| :--------------------------- | :--------------------------------------------- |
+| none                         | everything                                     |
+| `--x`, one or more           | only those parts, and only the steps they need |
+| `--no-x`, one or more        | everything except those parts                  |
+| `--x` together with `--no-y` | nothing: a usage error, exit 2                 |
+
+```bash
+agent-sync install --agents-md          # only ~/.agents/AGENTS.md and its links: no sources, installers or gems
+agent-sync install --skills --plugins   # only skills and plugins
+agent-sync install --no-skills          # everything but skills
+agent-sync install --agents-md -n       # show every link it would make
+```
+
+`--no-skills` used to be accepted and ignored; it now leaves skills out.
 
 ## Configuration
 
@@ -103,24 +122,42 @@ sources:
 1. **Installs** every missing entry under `agents:` and `executables:`.
 1. **Assembles** every source into `~/.local/share/agent-sync`: clones or pulls it into `.sources/<name>` (or runs its command there), then builds `skills/` and `plugins/`, together with the skills this gem ships.
 1. **Copies** that into `~/.agents`, with the gem's `AGENTS.md`, context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. What is already there is left alone unless you pass `--overwrite`.
-1. **Links** `~/.agents` into `~/.claude`: `~/AGENTS.md` and `~/.claude/CLAUDE.md` point at `~/.agents/config/AGENTS.md`, and every other folder is linked whole, or item by item when `~/.claude` already has a real folder of that name. A real file or directory is never replaced; it is reported as a conflict and skipped.
+1. **Links** every agent's global instructions file to `~/.agents/AGENTS.md` (see [Instructions](#instructions)), and `~/.agents` into `~/.claude`: every folder is linked whole, or item by item when `~/.claude` already has a real folder of that name. A real file or directory in `~/.claude` is never replaced; it is reported as a conflict and skipped.
 
 Tightening a filter takes skills back as well as adding them: the next run removes what it installed before and no longer installs, and the link step sweeps the dangling links out of `~/.claude/skills`.
 
 Add `~/.agents/bin` to your `PATH`; `install` reminds you when it is missing.
 
+### Instructions
+
+The gem's `AGENTS.md` is installed at `~/.agents/AGENTS.md`. Every agent reads it through a relative symlink:
+
+| Link                                  | Read by                                                                                    |
+| :------------------------------------ | :----------------------------------------------------------------------------------------- |
+| `~/AGENTS.md`                         | the agents.md convention                                                                   |
+| `~/.claude/CLAUDE.md`                 | Claude Code                                                                                |
+| `$CODEX_HOME/AGENTS.md` (`~/.codex`)  | Codex                                                                                      |
+| `~/.config/AGENTS.md`                 | Amp, which ignores `XDG_CONFIG_HOME`                                                       |
+| `$XDG_CONFIG_HOME/opencode/AGENTS.md` | opencode                                                                                   |
+| `$XDG_CONFIG_HOME/agents/AGENTS.md`   | the proposed global path, [agents.md #91](https://github.com/agentsmd/agents.md/issues/91) |
+| `~/.agents/config/AGENTS.md`          | anything that still reads the old location                                                 |
+
+Missing parent directories are created. A real file where a link goes is moved aside first, as `<name>.backup.on.<YYYY-MM-DD>`; earlier backups are never touched.
+
+Upgrading from a release that kept the file at `~/.agents/config/AGENTS.md`: `install` (or `install --agents-md`) moves it to `~/.agents/AGENTS.md` and makes the old path a link. An edited copy is never lost: if it differs from what is already at `~/.agents/AGENTS.md`, it stays where it is and is reported, until `--overwrite` saves it aside with a dated name. `--overwrite` likewise saves an edited `~/.agents/AGENTS.md` aside before installing the shipped one.
+
 ## What the gem ships
 
-| Path                                  | What it is                                                                            |
-| :------------------------------------ | :------------------------------------------------------------------------------------ |
-| `resources/config/AGENTS.md`          | The instructions every agent reads, linked to `~/AGENTS.md` and `~/.claude/CLAUDE.md` |
-| `resources/context/`                  | What every agent gets regardless, including `about-me.md`. Make it about you          |
-| `resources/skills/`                   | Skills written for this setup                                                         |
-| `resources/bin/`                      | `setup-worktree` and `create-branch-name`                                             |
-| `exe/pr-review-labels`                | Applies emoji-review verdict labels to a GitHub pull request; standard library only   |
-| `resources/configuration.example.yml` | The example configuration, with its schema beside it                                  |
+| Path                                  | What it is                                                                          |
+| :------------------------------------ | :---------------------------------------------------------------------------------- |
+| `resources/config/AGENTS.md`          | The instructions every agent reads, installed at `~/.agents/AGENTS.md`              |
+| `resources/context/`                  | What every agent gets regardless, including `about-me.md`. Make it about you        |
+| `resources/skills/`                   | Skills written for this setup                                                       |
+| `resources/bin/`                      | `setup-worktree` and `create-branch-name`                                           |
+| `exe/pr-review-labels`                | Applies emoji-review verdict labels to a GitHub pull request; standard library only |
+| `resources/configuration.example.yml` | The example configuration, with its schema beside it                                |
 
-`config/AGENTS.md`, `context/` and `~/.agents/bin` are portable: any agent that reads a file and runs a command can use them. Skills are Anthropic's format and are installed for Claude.
+`AGENTS.md`, `context/` and `~/.agents/bin` are portable: any agent that reads a file and runs a command can use them. Skills are Anthropic's format and are installed for Claude.
 
 ## Developing
 

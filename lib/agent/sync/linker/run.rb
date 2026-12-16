@@ -5,8 +5,10 @@ require "fileutils"
 module Agent
   module Sync
     class Linker
-      # One linking run, step by step: the gems, the source check, the two
-      # instruction links, the shared folders, and the closing tally.
+      # One linking run, step by step: the gems, the source check, the
+      # instruction links, the shared folders, and the closing tally. The
+      # selection decides which steps run: --agents-md alone makes only the
+      # instruction links and installs no gems.
       class Run
         # @param context [Context]
         # @param runner [#system, nil] passed to {RequiredGems}; nil installs no gems
@@ -18,13 +20,12 @@ module Agent
         # @return [Summary]
         # @raise [MissingSourceError]
         def call
-          RequiredGems.new(context, runner:).call if runner
+          RequiredGems.new(context, runner:).call if runner && environment?
           header
-          return context.tally.summary unless source_present?
-
+          present = source_present?
           FileUtils.mkdir_p(paths.claude) unless context.dry_run
-          instructions
-          SharedFolders.new(context).call
+          Instructions.new(context).call if instructions?
+          SharedFolders.new(context).call if present && environment?
           footer(context.tally.summary)
         end
 
@@ -41,8 +42,11 @@ module Agent
         # @return [Reporter]
         def reporter = context.reporter
 
-        # @return [Link]
-        def link = Link.new(context)
+        # @return [Boolean] whether this run makes the instruction links
+        def instructions? = context.selection.include?(:agents_md)
+
+        # @return [Boolean] whether this run links the shared folders and installs the gems
+        def environment? = context.selection.environment?
 
         # @return [void]
         def header
@@ -54,9 +58,11 @@ module Agent
 
         # Missing is fatal for a real run and expected for a previewed one: under
         # dry run the copy has not created ~/.agents yet, and refusing to preview
-        # this step because the one before was only previewed helps nobody.
+        # this step because the one before was only previewed helps nobody. The
+        # instruction links are previewed either way; the shared folders need
+        # ~/.agents to list.
         #
-        # @return [Boolean] whether there is anything to link
+        # @return [Boolean] whether ~/.agents is there to link from
         # @raise [MissingSourceError]
         def source_present?
           unless File.directory?(paths.agents)
@@ -65,24 +71,31 @@ module Agent
             reporter.note("#{paths.agents} does not exist yet; the install copy creates it")
             return false
           end
-          raise MissingSourceError, "no AGENTS.md in #{File.dirname(agents_md)}" unless File.file?(agents_md)
-
+          check_agents_md! if instructions?
           true
         end
 
-        # @return [String]
-        def agents_md = File.join(paths.agents, "config", "AGENTS.md")
+        # @return [void]
+        # @raise [MissingSourceError] on a real run without ~/.agents/AGENTS.md
+        def check_agents_md!
+          return if File.file?(paths.agents_md)
+          return reporter.note("#{paths.agents_md} is not there yet; the install copy puts it there") if context.dry_run
 
-        # The two links every agent reads its instructions through. They are the
-        # only ones that move a real file aside to get made, because a real file
-        # there is exactly what stops the instructions reaching anyone.
+          missing_agents_md!
+        end
+
+        # An install from before 3.1 has the file at config/AGENTS.md, and only
+        # the copy step moves it, so the message says which command does that.
         #
         # @return [void]
-        def instructions
-          reporter.say(reporter.paint("Instructions", 1))
-          link.call(source: agents_md, dest: File.join(paths.home, "AGENTS.md"), label: "~/AGENTS.md", backup: true)
-          link.call(source: agents_md, dest: File.join(paths.claude, "CLAUDE.md"), label: "~/.claude/CLAUDE.md", backup: true)
-          reporter.say
+        # @raise [MissingSourceError]
+        def missing_agents_md!
+          message = "no AGENTS.md in #{paths.agents}"
+          if File.file?(paths.legacy_agents_md) && !File.symlink?(paths.legacy_agents_md)
+            message += "; #{paths.legacy_agents_md} is from an older install, " \
+                       "run `agent-sync install --agents-md` to move it"
+          end
+          raise MissingSourceError, message
         end
 
         # @param summary [Summary]
@@ -93,7 +106,7 @@ module Agent
           if summary.conflicts?
             reporter.say
             reporter.say("  #{reporter.paint("Some targets were left alone. Nothing real is ever overwritten;", 33)}")
-            reporter.say("  #{reporter.paint("move them aside yourself, or re-run with --force for wrong symlinks.", 33)}")
+            reporter.say("  #{reporter.paint("move them aside yourself, or re-run with --overwrite for wrong symlinks.", 33)}")
           end
           reporter.say
           summary

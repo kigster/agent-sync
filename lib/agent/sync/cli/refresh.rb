@@ -18,8 +18,22 @@ module Agent
 
           # A pulled skill differs from the copy already in ~/.agents, and the
           # copy step leaves existing items alone unless forced.
-          Copier.new(paths:, reporter:, dry_run:, force: true, only: %i[skills plugins]).call
-          Linker.new(paths:, reporter:, dry_run:, runner: nil).call
+          Copier.new(paths:, reporter:, dry_run:, force: true, selection: Selection.only(:skills, :plugins)).call
+          Linker.new(paths:, reporter:, dry_run:, runner: nil, selection: link_selection).call
+        end
+
+        private
+
+        # Only install moves AGENTS.md from where releases before 3.1 kept it.
+        # Until it has, refresh still links the skills and plugins it just
+        # copied, and says which command makes the instruction links.
+        #
+        # @return [Selection]
+        def link_selection
+          return Selection.everything if File.file?(paths.agents_md)
+
+          reporter.warn("no #{paths.agents_md} yet: run `agent-sync install --agents-md` to make the instruction links")
+          Selection.except(:agents_md)
         end
       end
     end

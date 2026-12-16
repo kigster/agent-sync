@@ -11,19 +11,19 @@ module Agent
       class Preflight
         # Built by the sources build rather than shipped, and required: plugins/
         # can legitimately be absent, if nothing configured installs a bundle.
-        REQUIRED = %w[skills].freeze
+        REQUIRED = %i[skills].freeze
 
         # @param paths [Paths]
         # @param reporter [Reporter]
         # @param dry_run [Boolean]
         # @param force [Boolean]
-        # @param selected [#call] answers whether a label is part of this run
-        def initialize(paths:, reporter:, dry_run:, force:, selected:)
+        # @param selection [Selection] which parts this run covers
+        def initialize(paths:, reporter:, dry_run:, force:, selection:)
           @paths = paths
           @reporter = reporter
           @dry_run = dry_run
           @force = force
-          @selected = selected
+          @selection = selection
         end
 
         # A zero exit from the sources build does not mean it built anything:
@@ -36,7 +36,7 @@ module Agent
         def require_built!
           return if dry_run
 
-          missing = REQUIRED.find { selected.call(it) && !Dir.exist?(paths.public_send(it)) }
+          missing = REQUIRED.find { selection.include?(it) && !Dir.exist?(paths.public_send(it)) }
           refuse_unbuilt(missing) if missing
         end
 
@@ -67,8 +67,8 @@ module Agent
         # @return [Boolean]
         attr_reader :force
 
-        # @return [#call]
-        attr_reader :selected
+        # @return [Selection]
+        attr_reader :selection
 
         # @param name [String]
         # @return [void]
@@ -90,7 +90,7 @@ module Agent
         def refuse_link
           explain("That is the old arrangement, where ~/.agents was the checkout itself.",
                   "Replacing it with a real directory is what this step is for, but it",
-                  "is not something to do without meaning to: pass --force.")
+                  "is not something to do without meaning to: pass --overwrite.")
           raise LinkedHome, "#{paths.agents} is a symlink to #{File.readlink(paths.agents)}"
         end
 

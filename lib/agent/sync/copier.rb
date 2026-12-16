@@ -16,32 +16,26 @@ module Agent
     #
     # A folder already in ~/.agents is compared item by item: a skill, command
     # or bundle not there yet is copied in, one that is there is left alone and
-    # only counted. So a new skill arrives without --force, and an edited one
-    # still needs it.
+    # only counted. So a new skill arrives without --overwrite, and an edited
+    # one still needs it.
     #
     # @example
     #   Agent::Sync::Copier.new(paths: Agent::Sync::Paths.default, reporter: Agent::Sync::Reporter.new).call
     class Copier
-      # The labels a run can be narrowed to.
-      SELECTABLE = %i[skills plugins].freeze
-
       # @param paths [Paths]
       # @param reporter [Reporter]
       # @param dry_run [Boolean] say what would be copied, write nothing
       # @param force [Boolean] replace what is already installed
-      # @param only [Array<Symbol>] a subset of {SELECTABLE}; empty means everything
-      # @raise [UsageError] when only names something that cannot be selected
-      def initialize(paths:, reporter:, dry_run: false, force: false, only: [])
-        unknown = only.map(&:to_sym) - SELECTABLE
-        raise UsageError, "cannot copy only #{unknown.join(", ")}" if unknown.any?
-
+      # @param selection [Selection] which rows of the copy table this run covers
+      def initialize(paths:, reporter:, dry_run: false, force: false, selection: Selection.everything)
         @paths = paths
         @reporter = reporter
         @dry_run = dry_run
         @force = force
-        @only = only.map(&:to_sym)
-        @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selected: method(:selected?))
+        @selection = selection
+        @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selection:)
         @placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:)
+        @carryover = Carryover.new(paths:, reporter:, dry_run:, force:)
       end
 
       # @return [Summary] what was copied, left alone, skipped and refused
@@ -53,7 +47,7 @@ module Agent
         header
         preflight.release_link!
         FileUtils.mkdir_p(paths.agents) unless dry_run
-        summary = Table.for(paths).select { selected?(it.label) }.sum(Summary.zero) { placer.call(it) }
+        summary = carry_over + Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
         footer(summary)
         summary
       end
@@ -72,8 +66,8 @@ module Agent
       # @return [Boolean]
       attr_reader :force
 
-      # @return [Array<Symbol>]
-      attr_reader :only
+      # @return [Selection]
+      attr_reader :selection
 
       # @return [Preflight] the checks that can stop the run before it copies
       attr_reader :preflight
@@ -81,14 +75,17 @@ module Agent
       # @return [Placer] what installs one row
       attr_reader :placer
 
-      # @param label [String] a copy-table label
-      # @return [Boolean] whether it is part of this run
-      def selected?(label) = only.empty? || only.include?(label.to_sym)
+      # @return [Carryover] what moves AGENTS.md from where installs before 3.1 put it
+      attr_reader :carryover
+
+      # @return [Summary] what carrying the old config/AGENTS.md over did, when this run copies AGENTS.md
+      def carry_over = selection.include?(:agents_md) ? carryover.call : Summary.zero
 
       # @return [void]
       def header
         reporter.say
         reporter.say(reporter.paint("Copying #{paths.resources} and #{paths.work} into #{paths.agents}", 1))
+        reporter.say(reporter.paint("selection: #{selection}", 2)) unless selection.everything?
         reporter.say(reporter.paint("dry run: nothing will be written", 33)) if dry_run
         reporter.say
       end
@@ -101,7 +98,7 @@ module Agent
         return unless summary.kept_anything? && !force
 
         reporter.say
-        reporter.say("  #{reporter.paint("Nothing already installed was replaced. Re-run with --force to update.", 33)}")
+        reporter.say("  #{reporter.paint("Nothing already installed was replaced. Re-run with --overwrite to update.", 33)}")
       end
     end
   end

@@ -18,6 +18,11 @@ RSpec.describe Agent::Sync::Paths do
   its(:work) { is_expected.to eq(File.join(home, ".local", "share", "agent-sync")) }
   its(:agents) { is_expected.to eq(File.join(home, ".agents")) }
   its(:claude) { is_expected.to eq(File.join(home, ".claude")) }
+  its(:codex) { is_expected.to eq(File.join(home, ".codex")) }
+  its(:config_home) { is_expected.to eq(File.join(home, ".config")) }
+  its(:agents_md) { is_expected.to eq(File.join(home, ".agents", "AGENTS.md")) }
+  its(:legacy_agents_md) { is_expected.to eq(File.join(home, ".agents", "config", "AGENTS.md")) }
+  its(:agents_md_source) { is_expected.to end_with("resources/config/AGENTS.md") }
   its(:staging) { is_expected.to eq(File.join(paths.work, ".sources")) }
   its(:skills) { is_expected.to eq(File.join(paths.work, "skills")) }
   its(:plugins) { is_expected.to eq(File.join(paths.work, "plugins")) }
@@ -35,6 +40,28 @@ RSpec.describe Agent::Sync::Paths do
     its(:agents) { is_expected.to eq("/a") }
     its(:claude) { is_expected.to eq("/c") }
     its(:resources) { is_expected.to eq("/r") }
+  end
+
+  describe "when CODEX_HOME and XDG_CONFIG_HOME are set" do
+    let(:env) { { "CODEX_HOME" => "/codex", "XDG_CONFIG_HOME" => "/xdg" } }
+
+    its(:codex) { is_expected.to eq("/codex") }
+    its(:config_home) { is_expected.to eq("/xdg") }
+  end
+
+  # The XDG spec says an empty or relative XDG_CONFIG_HOME is to be ignored.
+  describe "when CODEX_HOME and XDG_CONFIG_HOME are empty or relative" do
+    let(:env) { { "CODEX_HOME" => "", "XDG_CONFIG_HOME" => "relative/config" } }
+
+    its(:codex) { is_expected.to eq(File.join(home, ".codex")) }
+    its(:config_home) { is_expected.to eq(File.join(home, ".config")) }
+  end
+
+  describe "when built without the agent homes" do
+    subject { described_class.new(resources: "/r", work: "/w", agents: "/a", claude: "/c", home: "/home/alan") }
+
+    its(:codex) { is_expected.to eq("/home/alan/.codex") }
+    its(:config_home) { is_expected.to eq("/home/alan/.config") }
   end
 
   describe "when only the legacy home configuration exists" do

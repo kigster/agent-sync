@@ -5,9 +5,9 @@ module Agent
     class Copier
       # What goes into ~/.agents, and under which name.
       #
-      # The names reproduce the layout Linker already expects, which is the
-      # whole point of flattening here: config/AGENTS.md keeps its directory
-      # because that is where Linker looks for it.
+      # The names reproduce the layout Linker expects: AGENTS.md lands at the
+      # top of ~/.agents, where every agent's instruction link points. Each row
+      # names the {Selection} part it belongs to.
       module Table
         module_function
 
@@ -15,10 +15,10 @@ module Agent
         # @return [Array<Entry, Bundle>] every row, in the order they are copied
         def for(paths)
           [
-            Entry.new(label: "config/AGENTS.md", source: File.join(paths.resources, "config", "AGENTS.md")),
+            Entry.new(label: "AGENTS.md", source: paths.agents_md_source, part: :agents_md),
             Entry.new(label: "context", source: File.join(paths.resources, "context")),
-            Entry.new(label: "skills", source: paths.skills, generated: true),
-            Entry.new(label: "plugins", source: paths.plugins, generated: true),
+            Entry.new(label: "skills", source: paths.skills, generated: true, part: :skills),
+            Entry.new(label: "plugins", source: paths.plugins, generated: true, part: :plugins),
             Bundle.new(label: "bin", files: bin_files(paths))
           ]
         end

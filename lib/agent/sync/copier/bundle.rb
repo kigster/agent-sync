@@ -14,6 +14,9 @@ module Agent
       # @!attribute [r] files
       #   @return [Array<String>] every file that belongs in it, present or not
       Bundle = Data.define(:label, :files) do
+        # @return [Symbol] {Selection::CORE}: no selector names a bundle
+        def part = Selection::CORE
+
         # @return [Boolean] never: everything in a bundle ships with the gem
         def generated? = false
 

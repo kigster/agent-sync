@@ -8,7 +8,7 @@ module Agent
       # Copies plugin bundles into plugins/.
       #
       # A bundle is installed as one copy, not a symlink into staging, which
-      # `--force` wipes. Its own `skills/` subdirectory, if it has one, is then
+      # `--refetch` wipes. Its own `skills/` subdirectory, if it has one, is then
       # fanned out the same way an external skills source is: a plugin's
       # skills are still just skills, reachable without knowing which plugin
       # they came from.

@@ -5,7 +5,12 @@ module Agent
     module CLI
       # Builds this machine's agentic environment in three steps: assemble
       # skills and plugins from the configuration, copy them into ~/.agents
-      # with every link resolved, then link ~/.agents into ~/.claude.
+      # with every link resolved, then link ~/.agents into ~/.claude and every
+      # agent's instructions file to ~/.agents/AGENTS.md.
+      #
+      # `--[no-]skills`, `--[no-]plugins` and `--[no-]agents-md` narrow the run
+      # through a {Selection}, and each step runs only when the selection needs
+      # it: `--agents-md` alone fetches no source and installs no gem.
       class Install < Command
         desc "Install everything the configuration lists into ~/.agents, then link it into ~/.claude"
 
@@ -18,24 +23,31 @@ module Agent
         option :gems, type: :boolean, default: true, desc: "Install the openlanes and agent-lock gems while linking"
         option :executables, type: :boolean, default: true,
                              desc: "Run agent, executable and command installers (claude, npx, curl)"
-        option :skills, type: :boolean, default: false, desc: "Copy only skills (combinable)"
-        option :plugins, type: :boolean, default: false, desc: "Copy only plugins (combinable)"
+        # No default on the three selectors: absent (nil) means "no say", which
+        # is not the same as --no-x (false).
+        option :skills, type: :boolean,
+                        desc: "Install skills; alone or with --plugins/--agents-md, only those. --no-skills: all but skills"
+        option :plugins, type: :boolean,
+                         desc: "Install plugins; alone or with --skills/--agents-md, only those. --no-plugins: all but plugins"
+        option :agents_md, type: :boolean,
+                           desc: "Install ~/.agents/AGENTS.md and link every agent to it; alone, nothing else. " \
+                                 "--no-agents-md: all but that"
 
-        example ["", "--dry-run", "--skills --no-executables", "--overwrite"]
+        example ["", "--dry-run", "--agents-md", "--skills --plugins", "--no-skills", "--skills --no-executables",
+                 "--overwrite"]
 
-        # @param options [Hash{Symbol => Boolean}] the flags above
+        # @param options [Hash{Symbol => Boolean, nil}] the flags above
         # @return [void]
+        # @raise [Selection::Conflict] when --x and --no-y are mixed
         def call(**options)
-          only = %i[skills plugins].select { options[it] }
+          selection = Selection.from_flags(options)
           dry_run = options[:dry_run]
-          if options[:sources] &&
-             assemble(dry_run:, refetch: options[:refetch], executables: options[:executables]) == :seeded
-            return
-          end
+          return if assemble?(options, selection) && assemble(dry_run:, refetch: options[:refetch],
+                                                              executables: options[:executables]) == :seeded
 
-          Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], only:).call
-          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems]) if options[:setup]
-          Copier::PathHint.new(paths:, reporter:).call
+          Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], selection:).call
+          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems], selection:) if options[:setup]
+          Copier::PathHint.new(paths:, reporter:).call if selection.include?(Selection::CORE)
         end
 
         private
@@ -43,10 +55,17 @@ module Agent
         # @param dry_run [Boolean]
         # @param overwrite [Boolean] repoint links that aim somewhere else
         # @param gems [Boolean] install the gems agents rely on
+        # @param selection [Selection]
         # @return [void]
-        def link(dry_run:, overwrite:, gems:)
-          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems)).call
+        def link(dry_run:, overwrite:, gems:, selection:)
+          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems), selection:).call
         end
+
+        # @param options [Hash{Symbol => Boolean, nil}]
+        # @param selection [Selection]
+        # @return [Boolean] whether to fetch sources: only skills, plugins and
+        #   the executables come from there, so AGENTS.md alone does not
+        def assemble?(options, selection) = options[:sources] && selection.environment?
 
         # @param dry_run [Boolean]
         # @param refetch [Boolean]

@@ -14,7 +14,7 @@ This file guides coding agents (Claude Code, Codex, Pi and others) working in th
 
 ## What this repository is
 
-The `agent-sync` gem. Its one executable, `agent-sync` (also `nsync`), builds a machine's agentic environment from one configuration file: it installs the coding agents and executables the file lists, assembles skills and plugins from the sources it names, copies them and everything under `resources/` into `~/.agents` as real files, then links `~/.agents` into `~/.claude` (and `config/AGENTS.md` to `~/AGENTS.md` and `~/.claude/CLAUDE.md`).
+The `agent-sync` gem. Its one executable, `agent-sync` (also `nsync`), builds a machine's agentic environment from one configuration file: it installs the coding agents and executables the file lists, assembles skills and plugins from the sources it names, copies them and everything under `resources/` into `~/.agents` as real files, then links `~/.agents` into `~/.claude`, and every agent's global instructions file (`~/AGENTS.md`, `~/.claude/CLAUDE.md`, Codex, Amp, opencode, `~/.config/agents`) to `~/.agents/AGENTS.md`.
 
 A human runs it; coding agents never do. It never replaces a real file or directory: conflicts are reported and skipped. Links are relative, so the tree survives a different `$HOME`.
 
@@ -43,7 +43,7 @@ just install                      # agent-sync install
 just refresh                      # agent-sync refresh
 ```
 
-To try the CLI without touching your home directory, point `AGENT_SYNC_ROOT`, `AGENTS_DIR`, `CLAUDE_DIR` and `HOME` at scratch directories.
+To try the CLI without touching your home directory, point `AGENT_SYNC_ROOT`, `AGENTS_DIR`, `CLAUDE_DIR`, `HOME`, `CODEX_HOME` and `XDG_CONFIG_HOME` at scratch directories.
 
 ## Architecture
 
@@ -62,30 +62,31 @@ flowchart LR
 - **`Launcher`** runs the dry-cli registry with injected streams, points `$stdin` at its own input for the run, maps `Agent::Sync::Error` subclasses to exit codes, and exits only through `kernel.exit`.
 - **`CLI`** (`lib/agent/sync/cli.rb`, commands under `cli/`): `install`, `refresh`, `list`, `agents`, `executables`, `examples`, `config install|edit|validate`, `version`, `completion`. `agents` and `executables` share `CLI::Tools`. A command parses flags and calls library objects; it holds no logic of its own. Every command inherits `CLI::Command`, which adds `-v` and the `paths` and `reporter` helpers.
 - **`Sources`** (`sources.rb`, `sources/`): reads and validates the configuration, installs agents and executables, clones or runs each source into `~/.local/share/agent-sync/.sources`, and builds `skills/` and `plugins/` there. The former `install-sources` script.
-- **`Copier`** (`copier.rb`, `copier/`): copies `resources/config/AGENTS.md`, `resources/context`, the assembled `skills/` and `plugins/`, and `resources/bin/*` plus `exe/pr-review-labels` into `~/.agents`, resolving every symlink.
-- **`Linker`** (`linker.rb`, `linker/`): links `~/.agents` into `~/.claude`, prunes dangling links, and installs the `openlanes` and `agent-lock` gems unless told not to.
-- **`Paths`**: every directory, resolved once from `ENV` and `Dir.home`. Nothing else in `lib/` reads `ENV` or `Dir.home`.
+- **`Selection`** (`selection.rb`): which parts a run covers, from `install --[no-]skills --[no-]plugins --[no-]agents-md`. Copier and Linker ask it `include?`; nothing else reads those flags.
+- **`Copier`** (`copier.rb`, `copier/`): copies `resources/config/AGENTS.md` (to `~/.agents/AGENTS.md`, after `Carryover` moves a pre-3.1 `config/AGENTS.md`), `resources/context`, the assembled `skills/` and `plugins/`, and `resources/bin/*` plus `exe/pr-review-labels` into `~/.agents`, resolving every symlink.
+- **`Linker`** (`linker.rb`, `linker/`): links every agent's instructions file to `~/.agents/AGENTS.md` (`Instructions`), links `~/.agents` into `~/.claude`, prunes dangling links, and installs the `openlanes` and `agent-lock` gems unless told not to.
+- **`Paths`**: every directory, resolved once from `ENV` and `Dir.home` (`CODEX_HOME` and `XDG_CONFIG_HOME` included). Nothing else in `lib/` reads `ENV` or `Dir.home`.
 - **`Reporter`**: progress lines on STDERR. STDOUT carries only deliverables (`list`, `examples`, `version`, `completion`).
-- **Errors**: nothing in `lib/` calls `exit`. Raise an `Agent::Sync::Error` subclass; its `exit_code` is the status (64 usage, 65 `~/.agents` is a symlink, 66 nothing to link, 70 skills not built, 78 configuration, 130 interrupted).
+- **Errors**: nothing in `lib/` calls `exit`. Raise an `Agent::Sync::Error` subclass; its `exit_code` is the status (2 `--x` mixed with `--no-y`, 64 usage, 65 `~/.agents` is a symlink, 66 nothing to link, 70 skills not built, 78 configuration, 130 interrupted).
 
 Zeitwerk loads `lib/agent/sync/**`, so a file's path must match its constant, and a file defines one constant. `lib/agent-sync.rb` exists only so `require "agent-sync"` works.
 
 ### Repo layout
 
-| Path                                  | What it is                                                                                     |
-| :------------------------------------ | :--------------------------------------------------------------------------------------------- |
-| `exe/agent-sync`, `exe/nsync`         | The CLI                                                                                        |
-| `exe/pr-review-labels`                | Standalone label tool, standard library only, must run on Ruby 2.6; copied to `~/.agents/bin`  |
+| Path                                  | What it is                                                                                      |
+| :------------------------------------ | :---------------------------------------------------------------------------------------------- |
+| `exe/agent-sync`, `exe/nsync`         | The CLI                                                                                         |
+| `exe/pr-review-labels`                | Standalone label tool, standard library only, must run on Ruby 2.6; copied to `~/.agents/bin`   |
 | `lib/agent/sync/`                     | The library, behind the `Agent::Sync` module in `lib/agent/sync.rb`                             |
-| `resources/`                          | Everything that gets installed, shipped inside the gem                                         |
-| `resources/config/AGENTS.md`          | The instructions every agent reads; linked to `~/AGENTS.md` and `~/.claude/CLAUDE.md`          |
-| `resources/context/`                  | What every agent gets regardless: who Konstantin is, how he works, forbidden identities        |
-| `resources/skills/`                   | Skills authored in this repo, folded into the assembled `skills/` by `Sources`                 |
-| `resources/bin/`                      | `setup-worktree` and `create-branch-name`, copied to `~/.agents/bin`                           |
+| `resources/`                          | Everything that gets installed, shipped inside the gem                                          |
+| `resources/config/AGENTS.md`          | The instructions every agent reads; installed at `~/.agents/AGENTS.md`, linked from each agent  |
+| `resources/context/`                  | What every agent gets regardless: who Konstantin is, how he works, forbidden identities         |
+| `resources/skills/`                   | Skills authored in this repo, folded into the assembled `skills/` by `Sources`                  |
+| `resources/bin/`                      | `setup-worktree` and `create-branch-name`, copied to `~/.agents/bin`                            |
 | `resources/configuration.example.yml` | The template every configuration starts from; [CONFIGURATION.md](CONFIGURATION.md) documents it |
-| `resources/configuration.schema.json` | Its JSON schema                                                                                |
-| `spec/`                               | RSpec; `spec/support/aruba.rb` runs the CLI in-process                                         |
-| `docs/`                               | Decisions, plans and notes for people                                                          |
+| `resources/configuration.schema.json` | Its JSON schema                                                                                 |
+| `spec/`                               | RSpec; `spec/support/aruba.rb` runs the CLI in-process                                          |
+| `docs/`                               | Decisions, plans and notes for people                                                           |
 
 ## Conventions
 

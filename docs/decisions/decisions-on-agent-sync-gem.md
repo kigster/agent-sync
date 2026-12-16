@@ -7,7 +7,7 @@
 - `rake vendor:archive` builds the archive with `bundle install` (runtime group only) into a temp directory, then `tar --zstd`. It writes `vendor/deps.zstd`, which is git-ignored and built before every publish to rubygems; `rake build` depends on it.
 - On each run, `nsync` compares `vendor/deps.zstd` in the gem with `~/.local/share/agent-sync/vendor/bundle`. A missing folder, or an archive newer than the folder, means unpack first; a newer folder is used as it is.
 - The gem's floor is Ruby 4.0, which dry-cli-help and dry-cli-ui need.
-- Everything the gem installs lives under `resources/` and ships inside the gem: `skills/`, `context/`, `config/AGENTS.md`, `bin/` (`setup-worktree`, `create-branch-name`) and the configuration template and schema. The old `/plan-*` and `/create-pr*` slash commands are gone: openlanes ships its own skills.
+- Everything the gem installs lives under `resources/` and ships inside the gem: `skills/`, `context/`, `config/AGENTS.md` (installed as `~/.agents/AGENTS.md`), `bin/` (`setup-worktree`, `create-branch-name`) and the configuration template and schema. The old `/plan-*` and `/create-pr*` slash commands are gone: openlanes ships its own skills.
 - The working tree (`.sources/`, `skills/`, `plugins/`) is built under `~/.local/share/agent-sync`, then copied into `~/.agents`. `AGENT_SYNC_ROOT`, `AGENTS_DIR`, `CLAUDE_DIR` and `AGENT_SYNC_RESOURCES` move each directory, for development and for specs.
 - A Homebrew formula in <https://github.com/kigster/homebrew-tap> installs the same thing. It is added after the first rubygems release, because it needs a published sha256.
 - The version is a literal in `lib/agent/sync/version.rb`. The `VERSION` file goes away; `just version` reads the constant.
@@ -18,7 +18,7 @@
 - One executable, `exe/agent-sync`, plus `exe/nsync` as its full alias.
 - A human runs these commands to create and manage the local agentic environment. Coding agents never run the gem afterwards.
 - Every command that sets up the agentic environment is a subcommand of it:
-  - `install`: assemble skills and plugins from the configuration (`Sources`), copy them into `~/.agents` with every link resolved (`Copier`), then link `~/.agents` into `~/.claude` (`Linker`).
+  - `install`: assemble skills and plugins from the configuration (`Sources`), copy them into `~/.agents` with every link resolved (`Copier`), then link `~/.agents` into `~/.claude` and every agent's instructions file to `~/.agents/AGENTS.md` (`Linker`).
   - `refresh`: `git pull` every source, copy the changed skills and plugins over the ones in `~/.agents`, and relink. Runs no agent, executable, command or gem installers.
   - `list`: every configured source, how it is narrowed, and what it installed. Reads only.
   - `agents [list|install|update] [NAME...]` and `executables …`: report the entries of that block (the default), install what is missing (`--reinstall` reruns an installer for one already here), or run each `update:` line.
@@ -28,8 +28,41 @@
   - `config validate [FILE]`: check that file against `configuration.schema.json`.
 - Flags name their action: `--overwrite` (replace what is in `~/.agents`, repoint links aimed elsewhere) and `--refetch` (re-clone every source) replace the old `--force`. `-n` / `--dry-run` everywhere that writes.
 - `install --no-gems` skips `gem install openlanes agent-lock`, which the link step otherwise runs.
-- Nothing in `lib/` calls `exit`. Errors carry their exit code and the Launcher maps them: 64 usage, 65 `~/.agents` is a symlink, 66 nothing to link, 70 skills not built, 78 configuration, 130 interrupted.
-- The link step skips only `config/` in `~/.agents`: `AGENTS.md` is linked by name, so linking the folder would show it to Claude twice.
+- `install --[no-]skills`, `--[no-]plugins`, `--[no-]agents-md` are three-state, through one `Selection`: none installs everything; `--x` (combinable) only those parts and only the steps they need; `--no-x` everything except x; `--x` with `--no-y` is a usage error, exit 2. The options have no default, so absent differs from `--no-x`. Everything no selector names (context, bin, the source fetch, executables, gems) is the core, in every run but a `--x` one. `--agents-md` alone fetches no source and installs nothing else.
+- Nothing in `lib/` calls `exit`. Errors carry their exit code and the Launcher maps them: 2 mixed selectors, 64 usage, 65 `~/.agents` is a symlink, 66 nothing to link, 70 skills not built, 78 configuration, 130 interrupted.
+- The link step skips only `config/` in `~/.agents`: it holds only the compat link to `AGENTS.md`, which Claude already reads as `CLAUDE.md`.
+
+## Global instructions
+
+- The installed file is `~/.agents/AGENTS.md`. There is no standard global path yet ([agents.md #91](https://github.com/agentsmd/agents.md/issues/91)); each agent reads its own, so each gets a relative symlink:
+  - `~/AGENTS.md`, `~/.claude/CLAUDE.md`
+  - `$CODEX_HOME/AGENTS.md` (default `~/.codex`)
+  - `~/.config/AGENTS.md` (Amp, which reads `$HOME/.config` and ignores `XDG_CONFIG_HOME`)
+  - `$XDG_CONFIG_HOME/opencode/AGENTS.md`, `$XDG_CONFIG_HOME/agents/AGENTS.md` (default `~/.config`); an empty or relative value counts as unset, per the XDG spec
+  - `~/.agents/config/AGENTS.md`, the pre-3.1 location, for anything still reading it
+- Missing parent directories are created. A real file where a link goes is moved aside as `<name>.backup.on.<YYYY-MM-DD>`, never on top of an earlier backup. Earlier backups are never touched. The compat link is the exception: a real file there is moved aside only under `--overwrite`.
+- Upgrade (`Copier::Carryover`, before the copy): a real `~/.agents/config/AGENTS.md` is removed only when its text is already safe in a separate file (the shipped file, or an identical real `~/.agents/AGENTS.md`), moved when `~/.agents/AGENTS.md` is free, a dangling link, or a link to the old file itself, and otherwise left in place: a conflict without `--overwrite`, saved aside dated by the link step with it. A symlinked `~/.agents/AGENTS.md` is never counted as a copy. An edit is never lost.
+- `--overwrite` saves an installed `~/.agents/AGENTS.md` that differs from the shipped one aside, dated, before replacing it. Copier and linker share one backup naming, `BackupName`.
+- `refresh` on the old layout copies and links skills and plugins, skips the instruction links, and says to run `install --agents-md`.
+- `-n` shows every link, even before `~/.agents` exists.
+
+```mermaid
+flowchart TD
+  L{"real ~/.agents/config/AGENTS.md?"} -- no --> C[copy]
+  L -- yes --> N{"~/.agents/AGENTS.md there?"}
+  N -- no --> S{"same as the shipped file?"}
+  S -- yes --> R[remove it] --> C
+  S -- no --> O1{"--overwrite?"}
+  O1 -- no --> M[move it to ~/.agents/AGENTS.md] --> C
+  O1 -- yes --> K[keep it for the link step to save aside] --> C
+  N -- yes --> I{"identical?"}
+  I -- yes --> R
+  I -- no --> O2{"--overwrite?"}
+  O2 -- no --> F[keep it, report a conflict] --> C
+  O2 -- yes --> K
+  C --> LK["link step: config/AGENTS.md becomes a link to ~/.agents/AGENTS.md"]
+```
+
 - Every path comes from one `Paths` value built from the environment (`AGENT_SYNC_ROOT`, `AGENTS_DIR`, `CLAUDE_DIR`, `AGENT_SYNC_RESOURCES`), so nothing below the CLI reads `ENV` or `Dir.home`.
 - `pr-review-labels`, `setup-worktree` and `create-branch-name` stay standalone, ship in the gem, and `install` copies them to `~/.agents/bin`. `pr-review-labels` stays stdlib-only and runs on Ruby 2.6.
 

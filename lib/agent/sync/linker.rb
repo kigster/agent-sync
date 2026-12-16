@@ -5,8 +5,8 @@ module Agent
     # Links ~/.agents into ~/.claude: the second half of `install`, after the
     # copy has put ~/.agents in place.
     #
-    #   ~/AGENTS.md          -> .agents/config/AGENTS.md
-    #   ~/.claude/CLAUDE.md  -> ../.agents/config/AGENTS.md
+    #   ~/AGENTS.md          -> .agents/AGENTS.md
+    #   ~/.claude/CLAUDE.md  -> ../.agents/AGENTS.md      and every other agent's, see {Instructions}
     #   ~/.claude/<dir>      -> ../.agents/<dir>          for each top-level folder
     #
     # It is a reconciler, not an installer: anything already correct is
@@ -19,8 +19,8 @@ module Agent
     #   summary.linked #=> 3
     class Linker
       # Folders in ~/.agents that are not linked into ~/.claude. config holds
-      # AGENTS.md, which is linked by name as CLAUDE.md; linking the folder too
-      # would put the same instructions in front of Claude twice.
+      # only the compat link to AGENTS.md, which Claude already reads as
+      # CLAUDE.md; linking the folder too would show it the same instructions twice.
       SKIP_DIRS = %w[config].freeze
 
       # Folders that exist as real directories in ~/.claude and take one link
@@ -39,12 +39,15 @@ module Agent
       # @param force [Boolean] also repoint symlinks aimed somewhere else; never
       #   touches a real file or directory
       # @param runner [#system, nil] runs `gem install`; nil skips the gems, as refresh and specs do
-      def initialize(paths:, reporter:, dry_run: false, force: false, runner: Kernel)
+      # @param selection [Selection] :agents_md makes the instruction links;
+      #   any other part makes the shared folder links and installs the gems
+      def initialize(paths:, reporter:, dry_run: false, force: false, runner: Kernel, selection: Selection.everything)
         @paths = paths
         @reporter = reporter
         @dry_run = dry_run
         @force = force
         @runner = runner
+        @selection = selection
       end
 
       # Each call counts from zero, so one Linker can be run twice and report
@@ -52,9 +55,9 @@ module Agent
       #
       # @return [Summary] what the run did, counted per outcome
       # @raise [MissingSourceError] when ~/.agents is missing on a real run, or
-      #   has no config/AGENTS.md
+      #   has no AGENTS.md while the run links it
       def call
-        context = Context.new(paths:, reporter:, tally: Tally.new, dry_run:, force:)
+        context = Context.new(paths:, reporter:, tally: Tally.new, dry_run:, force:, selection:)
         Run.new(context, runner:).call
       end
 
@@ -70,6 +73,8 @@ module Agent
       attr_reader :force
       # @return [#system]
       attr_reader :runner
+      # @return [Selection]
+      attr_reader :selection
     end
   end
 end

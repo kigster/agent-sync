@@ -39,13 +39,14 @@ flowchart LR
   SK --> AG["~/.agents"]
   PL --> AG
   AG --> CL["~/.claude (links)"]
+  AG --> IN["~/.agents/AGENTS.md: linked from every agent's instructions file"]
 ```
 
 1. Installs every missing entry under `agents:`, then under `executables:`. Binaries come first because a source may need one: `bt setup skills` cannot run without `bt`.
 1. Clones or updates every source into `~/.local/share/agent-sync/.sources/<name>`, or runs its command there, and builds `skills/` and `plugins/` beside it, together with the skills the gem ships.
-1. Copies the result into `~/.agents` as real files, then links `~/.agents` into `~/.claude`.
+1. Copies the result into `~/.agents` as real files, with the gem's `AGENTS.md` at `~/.agents/AGENTS.md`, then links `~/.agents` into `~/.claude` and every agent's instructions file (`~/AGENTS.md`, `~/.claude/CLAUDE.md`, Codex, Amp, opencode) to that `AGENTS.md`.
 
-`agent-sync install --no-executables` skips step 1 and every source command. `agent-sync refresh` pulls every source and relinks without running any installer. `agent-sync install --refetch` wipes `.sources` and clones everything again, which is the answer to "these skills went stale and I cannot tell where they came from."
+`agent-sync install --no-executables` skips step 1 and every source command. `--skills`, `--plugins` and `--agents-md` narrow a run to those parts, and `--no-skills` and the like leave a part out; `install --agents-md` alone reads no configuration: it needs only the copy and the links. The README's "Choosing what to install" has the table. `agent-sync refresh` pulls every source and relinks without running any installer. `agent-sync install --refetch` wipes `.sources` and clones everything again, which is the answer to "these skills went stale and I cannot tell where they came from."
 
 ## Top-level keys
 
@@ -74,12 +75,12 @@ executables:
     exists: command -V no-mistakes >/dev/null
 ```
 
-| Key         | Required | Meaning                                                                                                                                   |
-| :---------- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`      | yes      | What it is called. Sources name agents in `agents:` / `exclude_agents:` by this.                                                          |
-| `installer` | yes      | The vendor's own install line, copied from their install page. It runs through a shell, because a `curl … \| sh` needs one.               |
+| Key         | Required | Meaning                                                                                                                                                                                            |
+| :---------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`      | yes      | What it is called. Sources name agents in `agents:` / `exclude_agents:` by this.                                                                                                                   |
+| `installer` | yes      | The vendor's own install line, copied from their install page. It runs through a shell, because a `curl … \| sh` needs one.                                                                        |
 | `exists`    | no       | How to tell it is already installed. Any command line, through a shell; exit 0 means installed and the installer is skipped. Without it, the check is whether something named `name` is on `PATH`. |
-| `update`    | no       | How to bring it up to date. Only `agent-sync agents update` (or `executables update`) runs it.                                                                         |
+| `update`    | no       | How to bring it up to date. Only `agent-sync agents update` (or `executables update`) runs it.                                                                                                     |
 
 Write `exists:` for a binary named differently from its entry, one that lives outside `PATH`, or one where being on `PATH` is not the same as being set up.
 
@@ -89,13 +90,13 @@ The `agents:` list is also what a source's `agents:` and `exclude_agents:` are m
 
 Every source has a `name` and a `type`:
 
-| Type        | What it installs                                                                                                                         |
-| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| Type        | What it installs                                                                                                                           |
+| :---------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
 | `skills`    | Clones `repo`. Every `SKILL.md`-rooted directory under `path` (the repository root by default), at any depth, becomes `skills/<dir-name>`. |
-| `plugin`    | Clones `repo`. The directory at `path` becomes one bundle, `plugins/<name>`. Its own `skills/` children are also installed as skills.     |
-| `plugins`   | Clones `repo`. Every directory under `path` becomes its own bundle, which is the shape of a marketplace repository.                       |
-| `command`   | No repository. Runs `install:`, then installs the skills and bundles it wrote.                                                           |
-| `framework` | No repository. Runs `install:`, and adopts nothing: the framework puts its files wherever it likes.                                       |
+| `plugin`    | Clones `repo`. The directory at `path` becomes one bundle, `plugins/<name>`. Its own `skills/` children are also installed as skills.      |
+| `plugins`   | Clones `repo`. Every directory under `path` becomes its own bundle, which is the shape of a marketplace repository.                        |
+| `command`   | No repository. Runs `install:`, then installs the skills and bundles it wrote.                                                             |
+| `framework` | No repository. Runs `install:`, and adopts nothing: the framework puts its files wherever it likes.                                        |
 
 ### Repository sources: `skills`, `plugin`, `plugins`
 
@@ -142,12 +143,12 @@ A framework is a command that installs more than skills or plugins: a whole agen
 
 ## Narrowing a source
 
-| Key               | Effect                                                    |
-| :---------------- | :-------------------------------------------------------- |
-| `include_skills`  | Install only the skills whose name matches.               |
-| `exclude_skills`  | Install every skill except those whose name matches.      |
-| `include_plugins` | Install only the bundles whose name matches.              |
-| `exclude_plugins` | Install every bundle except those whose name matches.     |
+| Key               | Effect                                                            |
+| :---------------- | :---------------------------------------------------------------- |
+| `include_skills`  | Install only the skills whose name matches.                       |
+| `exclude_skills`  | Install every skill except those whose name matches.              |
+| `include_plugins` | Install only the bundles whose name matches.                      |
+| `exclude_plugins` | Install every bundle except those whose name matches.             |
 | `adopt`           | `[skills]`, `[plugins]` or both (`command`, `plugin`, `plugins`). |
 
 - **Values are regular expressions.** The slashes are optional; `/re/i` and the `m` and `x` flags work. Anchor whole names with `\A` and `\z`, because a bare `tdd` also matches `tdd-helper`.
@@ -158,10 +159,10 @@ A framework is a command that installs more than skills or plugins: a whole agen
 
 ## Saying which agents a source is for
 
-| Key              | Effect                                                 |
-| :--------------- | :----------------------------------------------------- |
-| `agents`         | Only for these agents.                                 |
-| `exclude_agents` | For every agent in the `agents:` block except these.   |
+| Key              | Effect                                               |
+| :--------------- | :--------------------------------------------------- |
+| `agents`         | Only for these agents.                               |
+| `exclude_agents` | For every agent in the `agents:` block except these. |
 
 - **One or the other**, never both on one source.
 - **Leaving both out means portable.** Most sources are, so the vendor-locked source is the one that has to say so.

@@ -5,7 +5,7 @@ module Agent
     class Copier
       # ~/.agents is a symlink, the old arrangement where it was the checkout
       # itself. Replacing it with a directory is what breaks a machine set up
-      # that way, so it is never done without --force.
+      # that way, so it is never done without --overwrite.
       class LinkedHome < Error
         # @return [Integer] EX_DATAERR
         def exit_code = 65

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "date"
+
 RSpec::Matchers.define_negated_matcher :not_change, :change unless RSpec::Matchers.method_defined?(:not_change)
 
 # Ported from the copy examples in spec/install_spec.rb, against the layout the
@@ -8,10 +10,10 @@ RSpec::Matchers.define_negated_matcher :not_change, :change unless RSpec::Matche
 RSpec.describe Agent::Sync::Copier do
   subject(:summary) { copier.call }
 
-  let(:copier) { described_class.new(paths:, reporter:, dry_run:, force:, only:) }
+  let(:copier) { described_class.new(paths:, reporter:, dry_run:, force:, selection:) }
   let(:dry_run) { false }
   let(:force) { false }
-  let(:only) { [] }
+  let(:selection) { Agent::Sync::Selection.everything }
   let(:tmp) { File.realpath(Dir.mktmpdir("copier")) }
   let(:home) { File.join(tmp, "home") }
   let(:gem_root) { File.join(tmp, "gem") }
@@ -22,10 +24,11 @@ RSpec.describe Agent::Sync::Copier do
   end
   let(:err) { StringIO.new }
   let(:reporter) { Agent::Sync::Reporter.new(err:, color: false) }
-  let(:quiet) { Agent::Sync::Reporter.new(err: StringIO.new, color: false) }
-  let(:first_install) { described_class.new(paths:, reporter: quiet).call }
+  let(:first_install) { described_class.new(paths:, reporter: Agent::Sync::Reporter.new(err: StringIO.new, color: false)).call }
   let(:output) { err.string }
   let(:installed) { Dir.glob("**/*", base: paths.agents, flags: File::FNM_DOTMATCH) }
+  # Files already in ~/.agents before the run, as path => content.
+  let(:old_layout) { {} }
 
   # One of everything the copy table names. skills/ is built as a link into a
   # source checkout, which is what the sources build does and the reason the
@@ -39,6 +42,7 @@ RSpec.describe Agent::Sync::Copier do
     write(paths.plugins, "a-bundle/plugin.json", "{}\n")
     FileUtils.mkdir_p(paths.skills)
     FileUtils.ln_s(File.join(sources, "create-plan"), File.join(paths.skills, "create-plan"))
+    old_layout.each { |path, body| write(paths.agents, path, body) }
   end
 
   after { FileUtils.rm_rf(tmp) }
@@ -59,6 +63,9 @@ RSpec.describe Agent::Sync::Copier do
   # @return [String]
   def agents_file(path) = File.join(paths.agents, path)
 
+  # @return [String] where an install before 3.1 kept AGENTS.md
+  def legacy = agents_file("config/AGENTS.md")
+
   describe "a first install" do
     its(:copied) { is_expected.to eq(5) }
     its(:existing) { is_expected.to eq(0) }
@@ -71,7 +78,7 @@ RSpec.describe Agent::Sync::Copier do
       before { copier.call }
 
       it "flattens resources and the work dir into the layout Linker expects" do
-        expect(installed).to include("config/AGENTS.md", "context/about.md",
+        expect(installed).to include("AGENTS.md", "context/about.md",
                                      "skills/create-plan/SKILL.md", "plugins/a-bundle/plugin.json",
                                      "bin/setup-worktree", "bin/pr-review-labels")
       end
@@ -107,14 +114,14 @@ RSpec.describe Agent::Sync::Copier do
       before { copier.call }
 
       it { is_expected.to include("copied 5   already there 0   skipped 0   conflicts 0") }
-      it { is_expected.not_to include("Re-run with --force") }
+      it { is_expected.not_to include("Re-run with --overwrite") }
     end
   end
 
   describe "a second install" do
     before do
       first_install
-      File.write(agents_file("config/AGENTS.md"), "edited by hand\n")
+      File.write(agents_file("AGENTS.md"), "edited by hand\n")
       File.write(agents_file("context/about.md"), "edited by hand\n")
     end
 
@@ -123,7 +130,7 @@ RSpec.describe Agent::Sync::Copier do
     its(:conflicts) { is_expected.to eq(1) }
 
     describe "what it leaves alone" do
-      subject { [agents_file("config/AGENTS.md"), agents_file("context/about.md")].map { File.read(it) } }
+      subject { [agents_file("AGENTS.md"), agents_file("context/about.md")].map { File.read(it) } }
 
       before { copier.call }
 
@@ -135,7 +142,7 @@ RSpec.describe Agent::Sync::Copier do
 
       before { copier.call }
 
-      it { is_expected.to include("config/AGENTS.md already there, pass --force to replace it") }
+      it { is_expected.to include("AGENTS.md already there, pass --overwrite to replace it") }
       it { is_expected.to include("context nothing new, 1 already there") }
       it { is_expected.to include("Nothing already installed was replaced") }
     end
@@ -200,6 +207,45 @@ RSpec.describe Agent::Sync::Copier do
     end
   end
 
+  # --overwrite replaces an edited AGENTS.md, but only after saving it aside
+  # under the dated name the link step uses for its backups.
+  describe "a second install, forced, over an edited AGENTS.md" do
+    let(:force) { true }
+    let(:saved) { agents_file("AGENTS.md.backup.on.#{Date.today.iso8601}") }
+
+    before do
+      first_install
+      File.write(agents_file("AGENTS.md"), "edited by hand\n")
+    end
+
+    it "saves the edits, then installs the shipped file" do
+      copier.call
+      expect([File.read(saved), File.read(agents_file("AGENTS.md"))]).to eq(["edited by hand\n", "# instructions\n"])
+      expect(output).to include("AGENTS.md held edits, saved as AGENTS.md.backup.on.")
+    end
+
+    describe "when a backup from today is already there" do
+      before { File.write(saved, "first\n") }
+
+      it { expect { copier.call }.to change { File.exist?("#{saved}-2") }.from(false).to(true) }
+    end
+
+    describe "when it is a dry run" do
+      let(:dry_run) { true }
+
+      it { expect { copier.call }.not_to(change { File.read(agents_file("AGENTS.md")) }) }
+      it { expect { copier.call }.not_to(change { File.exist?(saved) }) }
+    end
+  end
+
+  describe "a second install, forced, over an unedited AGENTS.md" do
+    let(:force) { true }
+
+    before { first_install }
+
+    it { expect { copier.call }.not_to(change { Dir.glob(agents_file("AGENTS.md.backup.on.*")) }) }
+  end
+
   describe "a dry run on a fresh machine" do
     let(:dry_run) { true }
 
@@ -221,30 +267,44 @@ RSpec.describe Agent::Sync::Copier do
     before { copier.call }
 
     describe "when only plugins" do
-      let(:only) { %i[plugins] }
+      let(:selection) { Agent::Sync::Selection.only(:plugins) }
 
       it { is_expected.to eq(%w[plugins]) }
     end
 
     describe "when skills and plugins" do
-      let(:only) { %w[skills plugins] }
+      let(:selection) { Agent::Sync::Selection.only(:skills, :plugins) }
 
       it { is_expected.to eq(%w[plugins skills]) }
     end
 
     describe "when only plugins and no skills were built" do
-      let(:only) { %i[plugins] }
+      let(:selection) { Agent::Sync::Selection.only(:plugins) }
 
       before { FileUtils.rm_rf(paths.skills) }
 
       it { is_expected.to eq(%w[plugins]) }
     end
-  end
 
-  describe "an unknown selection" do
-    let(:only) { %i[agents] }
+    describe "when only AGENTS.md and no skills were built" do
+      let(:selection) { Agent::Sync::Selection.only(:agents_md) }
 
-    it { expect { copier }.to raise_error(Agent::Sync::UsageError, "cannot copy only agents") }
+      before { FileUtils.rm_rf(paths.skills) }
+
+      it { is_expected.to eq(%w[AGENTS.md]) }
+    end
+
+    describe "when everything except skills" do
+      let(:selection) { Agent::Sync::Selection.except(:skills) }
+
+      it { is_expected.to eq(%w[AGENTS.md bin context plugins]) }
+    end
+
+    describe "when everything except AGENTS.md" do
+      let(:selection) { Agent::Sync::Selection.except(:agents_md) }
+
+      it { is_expected.to eq(%w[bin context plugins skills]) }
+    end
   end
 
   describe "when the build produced no skills" do
@@ -331,6 +391,151 @@ RSpec.describe Agent::Sync::Copier do
 
       it { is_expected.to eq("directory") }
     end
+  end
+
+  # An install before 3.1 left the instructions as a real file at
+  # ~/.agents/config/AGENTS.md. The copy carries it over to ~/.agents/AGENTS.md
+  # without ever losing an edit; the link step then makes the old path a link.
+  describe "upgrading, when the old file is the one the gem ships" do
+    let(:old_layout) { { "config/AGENTS.md" => "# instructions\n" } }
+
+    before { copier.call }
+
+    it { expect(File.exist?(legacy)).to be(false) }
+    it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
+    it { expect(output).to include("config/AGENTS.md matches the shipped AGENTS.md, removed") }
+  end
+
+  describe "upgrading, when the old file holds edits" do
+    let(:old_layout) { { "config/AGENTS.md" => "edited by hand\n" } }
+
+    its(:conflicts) { is_expected.to eq(1) }
+
+    it "moves it, so the copy refuses to replace it" do
+      copier.call
+      expect([File.exist?(legacy), File.read(agents_file("AGENTS.md"))]).to eq([false, "edited by hand\n"])
+      expect(output).to include("config/AGENTS.md moved to AGENTS.md", "AGENTS.md already there, pass --overwrite to replace it")
+    end
+
+    describe "when it is a dry run" do
+      let(:dry_run) { true }
+
+      before { copier.call }
+
+      it { expect(File.read(legacy)).to eq("edited by hand\n") }
+      it { expect(File.exist?(agents_file("AGENTS.md"))).to be(false) }
+      it { expect(output).to include("config/AGENTS.md moved to AGENTS.md") }
+    end
+
+    # --overwrite installs the shipped file, and the edited one stays where
+    # it is for the link step to save aside, dated.
+    describe "when forced" do
+      let(:force) { true }
+
+      before { copier.call }
+
+      it { expect(File.read(legacy)).to eq("edited by hand\n") }
+      it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
+      it { expect(output).to include("config/AGENTS.md holds edits, the link step saves it aside") }
+    end
+
+    describe "when the run leaves AGENTS.md out" do
+      let(:selection) { Agent::Sync::Selection.except(:agents_md) }
+
+      before { copier.call }
+
+      it { expect(File.read(legacy)).to eq("edited by hand\n") }
+      it { expect(File.exist?(agents_file("AGENTS.md"))).to be(false) }
+    end
+  end
+
+  describe "upgrading, when ~/.agents/AGENTS.md is already there and the same" do
+    let(:old_layout) { { "config/AGENTS.md" => "edited by hand\n", "AGENTS.md" => "edited by hand\n" } }
+
+    before { copier.call }
+
+    it { expect(File.exist?(legacy)).to be(false) }
+    it { expect(output).to include("config/AGENTS.md matches AGENTS.md, removed") }
+  end
+
+  describe "upgrading, when ~/.agents/AGENTS.md is already there and differs" do
+    let(:old_layout) { { "config/AGENTS.md" => "edited by hand\n", "AGENTS.md" => "edited elsewhere\n" } }
+
+    its(:conflicts) { is_expected.to eq(2) }
+
+    it "leaves both alone" do
+      copier.call
+      expect([legacy, agents_file("AGENTS.md")].map { File.read(it) }).to eq(["edited by hand\n", "edited elsewhere\n"])
+      expect(output).to include("config/AGENTS.md differs from AGENTS.md, left in place")
+    end
+
+    describe "when forced" do
+      let(:force) { true }
+
+      before { copier.call }
+
+      it { expect(File.read(legacy)).to eq("edited by hand\n") }
+      it { expect(output).to include("config/AGENTS.md differs from AGENTS.md, the link step saves it aside") }
+    end
+  end
+
+  # Made by hand while the old layout was current: ~/.agents/AGENTS.md is a
+  # link to the only copy of the edited file. It is not a second copy.
+  describe "upgrading, when ~/.agents/AGENTS.md is a link to the old file" do
+    let(:old_layout) { { "config/AGENTS.md" => "edited by hand\n" } }
+
+    before { FileUtils.ln_s("config/AGENTS.md", agents_file("AGENTS.md")) }
+
+    it "keeps the edited text, as a real file in the new place" do
+      copier.call
+      expect([File.symlink?(agents_file("AGENTS.md")), File.read(agents_file("AGENTS.md"))]).to eq([false, "edited by hand\n"])
+      expect(output).to include("AGENTS.md was a link to config/AGENTS.md, moved config/AGENTS.md into its place")
+    end
+
+    describe "when forced" do
+      let(:force) { true }
+
+      it "saves the edited text aside before installing the shipped file" do
+        copier.call
+        expect(File.read(agents_file("AGENTS.md.backup.on.#{Date.today.iso8601}"))).to eq("edited by hand\n")
+        expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n")
+      end
+    end
+  end
+
+  describe "upgrading, when ~/.agents/AGENTS.md is a dangling link" do
+    let(:old_layout) { { "config/AGENTS.md" => "edited by hand\n" } }
+
+    before { FileUtils.ln_s("gone/AGENTS.md", agents_file("AGENTS.md")) }
+
+    it "moves the old file into its place" do
+      copier.call
+      expect([File.exist?(legacy), File.read(agents_file("AGENTS.md"))]).to eq([false, "edited by hand\n"])
+    end
+  end
+
+  # A link to a file with the same text elsewhere is still not a copy this
+  # step owns: the old file stays, as a conflict.
+  describe "upgrading, when ~/.agents/AGENTS.md links to a file elsewhere with the same text" do
+    let(:old_layout) { { "config/AGENTS.md" => "edited by hand\n", "elsewhere.md" => "edited by hand\n" } }
+
+    before { FileUtils.ln_s("elsewhere.md", agents_file("AGENTS.md")) }
+
+    it "leaves the old file in place" do
+      copier.call
+      expect(File.read(legacy)).to eq("edited by hand\n")
+      expect(output).to include("config/AGENTS.md differs from AGENTS.md, left in place")
+    end
+  end
+
+  describe "upgrading, when the old path is already a link" do
+    before do
+      FileUtils.mkdir_p(File.dirname(legacy))
+      FileUtils.ln_s("../AGENTS.md", legacy)
+      copier.call
+    end
+
+    it { expect(File.symlink?(legacy)).to be(true) }
   end
 
   describe Agent::Sync::Copier::PathHint do

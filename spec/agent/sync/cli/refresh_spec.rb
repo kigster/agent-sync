@@ -9,15 +9,18 @@ RSpec.describe Agent::Sync::CLI::Refresh, type: :aruba do
   let(:agents) { File.join(home, ".agents") }
   let(:work) { expand_path("work") }
   let(:configuration) { "sources: []\n" }
+  # Where the installed AGENTS.md is, below ~/.agents.
+  let(:agents_md) { "AGENTS.md" }
 
   before do
-    FileUtils.mkdir_p(File.join(agents, "config"))
-    File.write(File.join(agents, "config", "AGENTS.md"), "# Agents\n")
+    FileUtils.mkdir_p(File.dirname(File.join(agents, agents_md)))
+    File.write(File.join(agents, agents_md), "# Agents\n")
     if configuration
       FileUtils.mkdir_p(File.join(home, ".local", "config"))
       File.write(File.join(home, ".local", "config", "openlanes-configuration.yml"), configuration)
     end
-    { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => File.join(home, ".claude"), "AGENT_SYNC_ROOT" => work }
+    { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => File.join(home, ".claude"), "AGENT_SYNC_ROOT" => work,
+      "CODEX_HOME" => File.join(home, ".codex"), "XDG_CONFIG_HOME" => File.join(home, ".config") }
       .each { |name, value| set_environment_variable(name, value) }
     run_command_and_stop("agent-sync refresh", fail_on_error: false)
   end
@@ -26,6 +29,18 @@ RSpec.describe Agent::Sync::CLI::Refresh, type: :aruba do
     it { is_expected.to have_exit_status(0) }
     it { expect(Dir).to exist(File.join(agents, "skills")) }
     it { expect(File).to be_symlink(File.join(home, ".claude", "CLAUDE.md")) }
+    it { expect(File).to be_symlink(File.join(home, ".config", "agents", "AGENTS.md")) }
+  end
+
+  # The first refresh after upgrading the gem, before an install moved
+  # AGENTS.md: the skills still refresh and link, the instructions wait.
+  describe "when AGENTS.md is still in the old place" do
+    let(:agents_md) { "config/AGENTS.md" }
+
+    it { is_expected.to have_exit_status(0) }
+    it { expect(File).to be_symlink(File.join(home, ".claude", "skills")) }
+    it { expect(File).not_to exist(File.join(home, ".claude", "CLAUDE.md")) }
+    it { is_expected.to have_output(/run `agent-sync install --agents-md`/) }
   end
 
   describe "when there is no configuration yet" do

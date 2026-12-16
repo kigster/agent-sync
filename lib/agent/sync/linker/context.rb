@@ -4,7 +4,7 @@ module Agent
   module Sync
     class Linker
       # Everything one linking run's steps share: where things are, where to
-      # report, what has been counted, and the two switches.
+      # report, what has been counted, the two switches, and the selection.
       #
       # @!attribute [r] paths
       #   @return [Paths]
@@ -16,7 +16,10 @@ module Agent
       #   @return [Boolean] report what would happen, touch nothing
       # @!attribute [r] force
       #   @return [Boolean] repoint symlinks that point somewhere else
-      Context = Data.define(:paths, :reporter, :tally, :dry_run, :force) do
+      # @!attribute [r] selection
+      #   @return [Selection] which parts the run links: :agents_md is the
+      #     instruction links, anything else the shared folders and the gems
+      Context = Data.define(:paths, :reporter, :tally, :dry_run, :force, :selection) do
         # @return [String] ~/.agents with every symlink on the way resolved. On
         #   a machine set up the old way ~/.agents is itself a link to a
         #   checkout, so ../../.agents/skills/foo and

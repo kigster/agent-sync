@@ -25,7 +25,7 @@ module Agent
         end
 
         # @return [Boolean] whether anything installed was left as it was,
-        #   which is what --force would have replaced
+        #   which is what --overwrite would have replaced
         def kept_anything? = (existing + conflicts).positive?
 
         # @return [String] the one-line total printed at the end of a run
