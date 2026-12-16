@@ -132,19 +132,19 @@ Add `~/.agents/bin` to your `PATH`; `install` reminds you when it is missing.
 
 The gem's `AGENTS.md` is installed at `~/.agents/AGENTS.md`. Every agent reads it through a relative symlink:
 
-| Link                                       | Read by                                                                                    |
-| :----------------------------------------- | :----------------------------------------------------------------------------------------- |
-| `~/AGENTS.md`                              | the agents.md convention                                                                   |
-| `~/.claude/CLAUDE.md`                      | Claude Code                                                                                |
-| `$CODEX_HOME/AGENTS.md` (`~/.codex`)       | Codex                                                                                      |
-| `$XDG_CONFIG_HOME/AGENTS.md` (`~/.config`) | Amp                                                                                        |
-| `$XDG_CONFIG_HOME/opencode/AGENTS.md`      | opencode                                                                                   |
-| `$XDG_CONFIG_HOME/agents/AGENTS.md`        | the proposed global path, [agents.md #91](https://github.com/agentsmd/agents.md/issues/91) |
-| `~/.agents/config/AGENTS.md`               | anything that still reads the old location                                                 |
+| Link                                  | Read by                                                                                    |
+| :------------------------------------ | :----------------------------------------------------------------------------------------- |
+| `~/AGENTS.md`                         | the agents.md convention                                                                   |
+| `~/.claude/CLAUDE.md`                 | Claude Code                                                                                |
+| `$CODEX_HOME/AGENTS.md` (`~/.codex`)  | Codex                                                                                      |
+| `~/.config/AGENTS.md`                 | Amp, which ignores `XDG_CONFIG_HOME`                                                       |
+| `$XDG_CONFIG_HOME/opencode/AGENTS.md` | opencode                                                                                   |
+| `$XDG_CONFIG_HOME/agents/AGENTS.md`   | the proposed global path, [agents.md #91](https://github.com/agentsmd/agents.md/issues/91) |
+| `~/.agents/config/AGENTS.md`          | anything that still reads the old location                                                 |
 
 Missing parent directories are created. A real file where a link goes is moved aside first, as `<name>.backup.on.<YYYY-MM-DD>`; earlier backups are never touched.
 
-Upgrading from a release that kept the file at `~/.agents/config/AGENTS.md`: `install` (or `install --agents-md`) moves it to `~/.agents/AGENTS.md` and makes the old path a link. An edited copy is never lost: if it differs from what is already at `~/.agents/AGENTS.md`, it stays where it is and is reported, until `--overwrite` saves it aside with a dated name.
+Upgrading from a release that kept the file at `~/.agents/config/AGENTS.md`: `install` (or `install --agents-md`) moves it to `~/.agents/AGENTS.md` and makes the old path a link. An edited copy is never lost: if it differs from what is already at `~/.agents/AGENTS.md`, it stays where it is and is reported, until `--overwrite` saves it aside with a dated name. `--overwrite` likewise saves an edited `~/.agents/AGENTS.md` aside before installing the shipped one.
 
 ## What the gem ships
 

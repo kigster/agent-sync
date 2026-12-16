@@ -37,10 +37,13 @@
 - The installed file is `~/.agents/AGENTS.md`. There is no standard global path yet ([agents.md #91](https://github.com/agentsmd/agents.md/issues/91)); each agent reads its own, so each gets a relative symlink:
   - `~/AGENTS.md`, `~/.claude/CLAUDE.md`
   - `$CODEX_HOME/AGENTS.md` (default `~/.codex`)
-  - `$XDG_CONFIG_HOME/AGENTS.md` (Amp), `$XDG_CONFIG_HOME/opencode/AGENTS.md`, `$XDG_CONFIG_HOME/agents/AGENTS.md` (default `~/.config`); an empty or relative value counts as unset, per the XDG spec
+  - `~/.config/AGENTS.md` (Amp, which reads `$HOME/.config` and ignores `XDG_CONFIG_HOME`)
+  - `$XDG_CONFIG_HOME/opencode/AGENTS.md`, `$XDG_CONFIG_HOME/agents/AGENTS.md` (default `~/.config`); an empty or relative value counts as unset, per the XDG spec
   - `~/.agents/config/AGENTS.md`, the pre-3.1 location, for anything still reading it
 - Missing parent directories are created. A real file where a link goes is moved aside as `<name>.backup.on.<YYYY-MM-DD>`, never on top of an earlier backup. Earlier backups are never touched. The compat link is the exception: a real file there is moved aside only under `--overwrite`.
-- Upgrade (`Copier::Carryover`, before the copy): a real `~/.agents/config/AGENTS.md` is removed only when its text is already safe (the shipped file, or an identical `~/.agents/AGENTS.md`), moved when `~/.agents/AGENTS.md` is free, and otherwise left in place: a conflict without `--overwrite`, saved aside dated by the link step with it. An edit is never lost.
+- Upgrade (`Copier::Carryover`, before the copy): a real `~/.agents/config/AGENTS.md` is removed only when its text is already safe in a separate file (the shipped file, or an identical real `~/.agents/AGENTS.md`), moved when `~/.agents/AGENTS.md` is free, a dangling link, or a link to the old file itself, and otherwise left in place: a conflict without `--overwrite`, saved aside dated by the link step with it. A symlinked `~/.agents/AGENTS.md` is never counted as a copy. An edit is never lost.
+- `--overwrite` saves an installed `~/.agents/AGENTS.md` that differs from the shipped one aside, dated, before replacing it. Copier and linker share one backup naming, `BackupName`.
+- `refresh` on the old layout copies and links skills and plugins, skips the instruction links, and says to run `install --agents-md`.
 - `-n` shows every link, even before `~/.agents` exists.
 
 ```mermaid
