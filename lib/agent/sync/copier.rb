@@ -52,6 +52,13 @@ module Agent
         summary
       end
 
+      # The link step needs these on a dry run, where nothing has moved: a
+      # link into the old file dangles once the real run has moved it.
+      #
+      # @return [Moves] what the last {#call} moved or removed, or would have
+      #   under a dry run
+      def moves = carryover.moves
+
       private
 
       # @return [Paths]

@@ -10,8 +10,9 @@ require "fileutils"
 # `Kernel.system` is stubbed, so a run that reaches `gem install` installs
 # nothing and the example can ask whether it was reached.
 #
-# Set `flags` for the command line and `existing` for files already in the
-# home; the command runs in a `before` that sees both.
+# Set `flags` for the command line, `existing` for files already in the
+# home, and `existing_links` for symlinks there, made after the files so a
+# link may point at one. The command runs in a `before` that sees all three.
 RSpec.shared_context "with an install home" do
   subject(:command) { last_command_started }
 
@@ -22,6 +23,8 @@ RSpec.shared_context "with an install home" do
   let(:flags) { "--no-sources --no-gems" }
   # Files already in the home before the run, as path => content.
   let(:existing) { {} }
+  # Symlinks already in the home before the run, as path => target.
+  let(:existing_links) { {} }
 
   before do
     allow(Kernel).to receive(:system).and_return(true)
@@ -32,6 +35,10 @@ RSpec.shared_context "with an install home" do
         FileUtils.mkdir_p(File.dirname(path))
         File.write(path, body)
       end
+    existing_links.transform_keys { File.join(home, it) }.each do |path, target|
+      FileUtils.mkdir_p(File.dirname(path))
+      File.symlink(target, path)
+    end
     { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => claude, "AGENT_SYNC_ROOT" => work,
       "CODEX_HOME" => File.join(home, ".codex"), "XDG_CONFIG_HOME" => File.join(home, ".config") }
       .each { |name, value| set_environment_variable(name, value) }
