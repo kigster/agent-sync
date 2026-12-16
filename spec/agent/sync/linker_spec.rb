@@ -266,7 +266,7 @@ RSpec.describe Agent::Sync::Linker do
       before { linker.call }
 
       it { is_expected.to eq("../elsewhere") }
-      it { expect(output).to include("~/.claude/context points at ../elsewhere, pass --force to repoint it") }
+      it { expect(output).to include("~/.claude/context points at ../elsewhere, pass --overwrite to repoint it") }
     end
 
     describe "when forced" do
@@ -417,8 +417,9 @@ RSpec.describe Agent::Sync::Linker do
     end
   end
 
+  # Amp reads $HOME/.config/AGENTS.md whatever XDG_CONFIG_HOME says.
   describe "when CODEX_HOME and XDG_CONFIG_HOME point elsewhere" do
-    subject { %w[codex/AGENTS.md xdg/AGENTS.md xdg/opencode/AGENTS.md xdg/agents/AGENTS.md].map { File.readlink(at(it)) } }
+    subject { %w[codex/AGENTS.md .config/AGENTS.md xdg/opencode/AGENTS.md xdg/agents/AGENTS.md].map { File.readlink(at(it)) } }
 
     let(:paths) do
       Agent::Sync::Paths.new(resources: home, work: home, agents: at(".agents"), claude: at(".claude"), home:,
@@ -429,7 +430,7 @@ RSpec.describe Agent::Sync::Linker do
 
     it { is_expected.to eq(%w[../.agents/AGENTS.md ../.agents/AGENTS.md ../../.agents/AGENTS.md ../../.agents/AGENTS.md]) }
     it { expect(File.exist?(at(".codex"))).to be(false) }
-    it { expect(File.exist?(at(".config"))).to be(false) }
+    it { expect(File.exist?(at("xdg/AGENTS.md"))).to be(false) }
   end
 
   describe "when only AGENTS.md is selected" do
