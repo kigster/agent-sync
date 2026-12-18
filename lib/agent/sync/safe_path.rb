@@ -64,51 +64,65 @@ module Agent
       end
 
       # Content read from a source must not reach outside it. The root is a
-      # real directory (or file), and every symlink under it points somewhere
+      # real directory (or file), and every symlink under it leads somewhere
       # under it: a repository's own internal links are fine, a link to
       # `~/.ssh` or `/` is not, since the copy into ~/.agents resolves links.
-      # A `.git` directory is git's, never installed, and not walked.
+      #
+      # Links are judged by where they really lead, as the copy will follow
+      # them: a `..` after an earlier link climbs from that link's target, not
+      # from its name. The walk follows a link to a folder, as the copy does,
+      # and refuses one that leads back to a folder it came through, which
+      # would send the copy round without end. A link that leads nowhere is
+      # refused too: the copy could not read it. A `.git` directory is git's,
+      # never installed, and not walked.
       #
       # @param root [String]
-      # @param path [String] where the walk is; the root to begin with
       # @return [void]
-      # @raise [ConfigError] when root is missing or a link, or anything under it links outside it
-      def tree!(root, path = root)
-        return link_inside!(root, path) if path != root && File.symlink?(path)
+      # @raise [ConfigError] when root is missing or a link, or anything under
+      #   it leads outside it, nowhere, or round in a loop
+      def tree!(root)
+        reject_link!(root)
+        return if File.file?(root)
+        raise ConfigError, "#{root} is missing, or not a file or directory" unless File.directory?(root)
 
-        reject_link!(path)
-        return if File.file?(path)
-        raise ConfigError, "#{path} is missing, or not a file or directory" unless File.directory?(path)
-
-        (Dir.children(path) - [".git"]).each { tree!(root, File.join(path, it)) }
+        base = File.realpath(root)
+        walk!(root, base, root, [base])
       end
 
-      # A link to its own folder or one above it stays inside root and still
-      # cannot be copied: resolving it leads back to itself without end.
-      #
+      # @param root [String] as the configuration names it, for messages
+      # @param base [String] root's real path
+      # @param dir [String] the folder being walked, reached from root
+      # @param chain [Array<String>] the real paths of every folder on the way here
+      # @return [void]
+      # @raise [ConfigError]
+      def walk!(root, base, dir, chain)
+        (Dir.children(dir) - [".git"]).each do |name|
+          path = File.join(dir, name)
+          real = File.symlink?(path) ? resolve_link!(root, base, path) : path
+          next if File.file?(real)
+          raise ConfigError, "#{path} is not a file or directory" unless File.directory?(real)
+
+          real = File.realpath(real)
+          raise ConfigError, "#{path} links to #{File.readlink(path)}, a folder that holds it" if chain.include?(real)
+
+          walk!(root, base, path, chain + [real])
+        end
+      end
+
       # @param root [String]
+      # @param base [String] root's real path
       # @param link [String] a symlink under root
-      # @return [void]
-      # @raise [ConfigError] when the link points outside root, or at a folder holding it
-      def link_inside!(root, link)
-        target = File.expand_path(File.readlink(link), File.dirname(link))
-        base = File.expand_path(root)
-        raise ConfigError, "#{link} links to #{File.readlink(link)}, outside #{root}" unless target.start_with?("#{base}/")
-        return unless link_to_ancestor?(link)
+      # @return [String] where the link really leads, inside root
+      # @raise [ConfigError] when it leads outside root, nowhere, or round in a loop
+      def resolve_link!(root, base, link)
+        target = File.realpath(link)
+        return target if target.start_with?("#{base}/")
 
-        raise ConfigError, "#{link} links to #{File.readlink(link)}, a folder that holds it"
-      end
-
-      # @param link [String]
-      # @return [Boolean] whether link resolves to a directory that holds it,
-      #   or does not resolve at all because it loops
-      def link_to_ancestor?(link)
-        resolved = File.realpath(link)
-        File.directory?(resolved) && "#{File.realpath(File.dirname(link))}/".start_with?("#{resolved}/")
+        raise ConfigError, "#{link} links to #{File.readlink(link)}, outside #{root}"
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        raise ConfigError, "#{link} links to #{File.readlink(link)}, which leads nowhere"
       rescue Errno::ELOOP
-        true
-      rescue SystemCallError
-        false
+        raise ConfigError, "#{link} links to #{File.readlink(link)}, which loops"
       end
 
       # What a path holds, as one string that changes whenever a name, a
