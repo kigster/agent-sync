@@ -43,13 +43,13 @@ module Agent
         def content? = File.directory?(content_dir)
 
         # Whether the source's command has already run, and so is not run
-        # again until `-f` wipes staging.
+        # again until `--refetch`.
         #
         # A command source has run once it has left something to adopt. A
         # framework may leave nothing in its directory at all, installing
-        # elsewhere, so its directory existing is the only record there is; the
-        # fetcher removes that directory when the command fails, which keeps a
-        # failure from reading as done.
+        # elsewhere, so its directory existing is the only record there is.
+        # Either way the directory exists only once a run succeeded: the
+        # fetcher runs every command in scratch and publishes it on success.
         #
         # @return [Boolean]
         def ran?

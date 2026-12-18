@@ -24,19 +24,20 @@ module Agent
           @executables = executables
         end
 
-        # A source already in staging is updated in place: a `git pull`, or
-        # nothing for a command that has run. Anything new, and everything
-        # under `--refetch`, is fetched into a scratch directory beside staging
-        # and moved into place only once it is complete, so a clone or command
-        # that fails halfway leaves no partial output that a later run would
-        # read as installed, and the previous checkout stays until its
-        # replacement exists.
+        # A clone already in staging is updated in place with `git pull`, and
+        # a command that has run is left alone. Everything else that runs, a
+        # new clone, a command that has not run yet, and everything under
+        # `--refetch`, runs in a scratch directory beside staging and is moved
+        # into place only once it succeeds. So a clone or command that fails
+        # halfway leaves no partial output that a later run would read as
+        # installed, and the previous checkout stays until its replacement
+        # exists.
         #
         # @param checkout [Checkout]
         # @param refetch [Boolean] fetch again even when a checkout is there
         # @return [Boolean] whether this source is ready to install from
         def fetch(checkout, refetch: false)
-          return retrieve(checkout) if dry_run || (checkout.source.runs? && !executables) || (!refetch && File.directory?(checkout.dir))
+          return retrieve(checkout) if in_place?(checkout, refetch)
 
           FileUtils.mkdir_p(checkout.staging)
           Dir.mktmpdir(".fetch-", checkout.staging) do |scratch|
@@ -49,6 +50,18 @@ module Agent
         end
 
         private
+
+        # @param checkout [Checkout]
+        # @param refetch [Boolean]
+        # @return [Boolean] whether the source can be fetched where it is:
+        #   nothing will run (a dry run, a command under --no-executables, a
+        #   command that has already run), or it is a clone to pull
+        def in_place?(checkout, refetch)
+          return true if dry_run || (checkout.source.runs? && !executables)
+          return false if refetch || !File.directory?(checkout.dir)
+
+          !checkout.source.runs? || checkout.ran?
+        end
 
         # @param checkout [Checkout]
         # @return [Boolean]

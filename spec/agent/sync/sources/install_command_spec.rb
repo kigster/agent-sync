@@ -104,6 +104,31 @@ RSpec.describe Agent::Sync::Sources, "#install" do
     end
   end
 
+  # A first run that succeeded but wrote nothing leaves an empty directory,
+  # which is not a run that counts. Every later run is still a run, so it too
+  # goes through scratch: a failure halfway never reads as installed.
+  describe "a command that writes nothing, then fails halfway on every later run" do
+    let(:command) do
+      File.join(tmp, "toggle").tap do |script|
+        File.write(script, <<~SH)
+          #!/bin/sh
+          printf x >> #{tally.shellescape}
+          [ "$(wc -c < #{tally.shellescape})" -le 1 ] && exit 0
+          #{skill_line(".claude/skills/p")}
+          exit 1
+        SH
+        File.chmod(0o755, script)
+      end
+    end
+
+    before { 3.times { sources.install } }
+
+    it { expect(installed_skills).to be_empty }
+    it("runs it every time") { expect(runs).to eq(3) }
+    it { expect(output).not_to include("already installed") }
+    it { expect(File).not_to exist(File.join(paths.staging, "cmd", ".claude", "skills", "p")) }
+  end
+
   describe "a second install" do
     before { 2.times { sources.install } }
 
