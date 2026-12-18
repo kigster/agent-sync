@@ -429,6 +429,24 @@ RSpec.describe Agent::Sync::Copier do
     it("leaves what it named") { expect(File.read(File.join(elsewhere, "mine.md"))).to eq("mine\n") }
   end
 
+  # Identical files are not enough to call a folder agent-sync's: a clone
+  # the user made carries a .git the copy never writes, and adopting it would
+  # let a later update or retirement delete that history.
+  describe "a hand-made clone identical to its source" do
+    let(:clone_git) { agents_file("skills/create-plan/.git/HEAD") }
+
+    before do
+      write(paths.agents, "skills/create-plan/SKILL.md", "---\nname: create-plan\n---\n")
+      write(paths.agents, "skills/create-plan/.git/HEAD", "ref: refs/heads/main\n")
+      summary
+      write(sources, "create-plan/SKILL.md", "newer\n")
+      described_class.new(paths:, reporter:).call
+    end
+
+    it("keeps its .git") { expect(File.read(clone_git)).to eq("ref: refs/heads/main\n") }
+    it("keeps its files") { expect(File.read(agents_file("skills/create-plan/SKILL.md"))).to eq("---\nname: create-plan\n---\n") }
+  end
+
   describe "a skill whose source holds a .git directory" do
     before do
       write(sources, "create-plan/.git/HEAD", "ref: refs/heads/main\n")

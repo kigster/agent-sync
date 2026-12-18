@@ -182,11 +182,14 @@ module Agent
         def same?(item, dest) = !File.symlink?(dest) && SafePath.content_fingerprint(item) == SafePath.content_fingerprint(dest)
 
         # An identical copy is agent-sync's to keep current from now on, which
-        # is how an install made before copies were recorded is adopted.
+        # is how an install made before copies were recorded is adopted. Only
+        # a plain one, though: a `.git` or a link inside is something the copy
+        # never writes and the comparison never sees, so the folder is the
+        # user's, and an update or retirement would delete it unsaved.
         #
         # @return [Symbol]
         def same(entry, dest)
-          provenance.record(entry.label, dest) unless dry_run
+          provenance.record(entry.label, dest) unless dry_run || !SafePath.plain_tree?(dest)
           :same
         end
 

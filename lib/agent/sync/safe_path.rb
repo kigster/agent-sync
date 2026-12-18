@@ -125,6 +125,19 @@ module Agent
         raise ConfigError, "#{link} links to #{File.readlink(link)}, which loops"
       end
 
+      # @param path [String]
+      # @return [Boolean] whether path is a real file, or a real folder of
+      #   real files and folders with no `.git` anywhere: something a copy
+      #   could have written, with nothing {.content_fingerprint} skips
+      def plain_tree?(path)
+        return false if File.symlink?(path)
+        return true if File.file?(path)
+        return false unless File.directory?(path)
+
+        children = Dir.children(path)
+        !children.include?(".git") && children.all? { plain_tree?(File.join(path, it)) }
+      end
+
       # What a path holds, as one string that changes whenever a name, a
       # file's bytes or a link's target under it does.
       #
