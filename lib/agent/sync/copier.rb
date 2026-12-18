@@ -50,9 +50,11 @@ module Agent
         FileUtils.mkdir_p(paths.agents) unless dry_run
         placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:, provenance:)
         summary = carry_over + table.select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
-        provenance.save unless dry_run
         footer(summary)
         summary
+      ensure
+        # What was copied before an error is recorded all the same.
+        provenance.save if provenance && !dry_run
       end
 
       # The link step needs these on a dry run, where nothing has moved: a

@@ -29,12 +29,20 @@ module Agent
           file = File.join(agents, FILE)
           SafePath.reject_link!(file)
           data = File.file?(file) ? JSON.parse(File.read(file)) : {}
-          raise ConfigError, "#{file} is not a record agent-sync wrote" unless well_formed?(data, labels)
+          raise ConfigError, damaged(file) unless well_formed?(data, labels)
 
           new(file, data)
         rescue JSON::ParserError
-          raise ConfigError, "#{file} is not a record agent-sync wrote"
+          raise ConfigError, damaged(file)
         end
+
+        # @param file [String]
+        # @return [String] the refusal, with the way out
+        def self.damaged(file)
+          "#{file} is not a record agent-sync wrote; delete it and install again, " \
+            "and copies identical to their sources are recorded afresh"
+        end
+        private_class_method :damaged
 
         # A key is what a later run deletes, so one that names `..` or a
         # folder the copy does not own would aim that delete anywhere.
@@ -88,7 +96,7 @@ module Agent
           return if data.empty? && !File.exist?(file)
 
           FileUtils.mkdir_p(File.dirname(file))
-          File.write(file, JSON.pretty_generate(data.sort.to_h))
+          SafePath.write_atomically(file, JSON.pretty_generate(data.sort.to_h))
         end
 
         private
