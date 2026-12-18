@@ -128,6 +128,7 @@ RSpec.describe Agent::Sync::Sources, "#check" do
     "a plugin filter on a skills source" => [{ "include_plugins" => "/x/" }, false],
     "adopt: on a skills source" => [{ "adopt" => ["plugins"] }, false],
     "a type nothing implements" => [{ "type" => "wat" }, false],
+    "no type at all" => [{ "type" => nil }, false],
     "a command source" => [{ "type" => "command", "repo" => nil, "install" => "true" }, true],
     "a command with nothing to run" => [{ "type" => "command", "repo" => nil }, false],
     "repo: on a command source" => [{ "type" => "command", "install" => "t" }, false],
@@ -142,7 +143,7 @@ RSpec.describe Agent::Sync::Sources, "#check" do
     "path: on a framework source" => [{ "type" => "framework", "repo" => nil, "install" => "t", "path" => "x" }, false]
   }.each do |label, (over, acceptable)|
     describe "with #{label}" do
-      let(:source) { super().merge(over).reject { |key, value| key == "repo" && value.nil? } }
+      let(:source) { super().merge(over).reject { |key, value| %w[repo type].include?(key) && value.nil? } }
 
       it("the schema agrees") { expect(schema_accepts?).to be(acceptable) }
       it("the installer agrees") { expect(installer_accepts?).to be(acceptable) }

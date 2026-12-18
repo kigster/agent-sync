@@ -76,7 +76,8 @@ RSpec.describe Agent::Sync::Sources::Source do
   # to go unnoticed, so the run stops instead of degrading.
   {
     "a misspelled key" => [{ "include_skils" => "/x/" }, "include_skils (did you mean include_skills?)"],
-    "a type nothing implements" => [{ "type" => "wat" }, 'type: "wat" — expected skills, plugin, plugins, command'],
+    "a type nothing implements" => [{ "type" => "wat" }, 'type: "wat" is not one of skills, plugin, plugins, command'],
+    "no type at all" => [{ "type" => nil }, "type: is missing; it is one of skills, plugin, plugins, command"],
     "a filter with no pattern" => [{ "include_skills" => nil }, "include_skills has no pattern"],
     "a filter that is not a string" => [{ "include_skills" => 3 }, "include_skills must be a string"],
     "a pattern that does not compile" => [{ "include_skills" => "/a(/" }, "is not a valid regular expression"],
@@ -101,7 +102,7 @@ RSpec.describe Agent::Sync::Sources::Source do
     "a framework with adopt:" => [{ "type" => "framework", "repo" => nil, "install" => "t", "adopt" => ["skills"] }, "adopts nothing, so adopt would be ignored"]
   }.each do |label, (over, saying)|
     describe "with #{label}" do
-      let(:entry) { super().merge(over).reject { |key, value| key == "repo" && value.nil? } }
+      let(:entry) { super().merge(over).reject { |key, value| %w[repo type].include?(key) && value.nil? } }
 
       it { expect { source }.to raise_error(Agent::Sync::ConfigError, Regexp.new(Regexp.escape(saying))) }
     end

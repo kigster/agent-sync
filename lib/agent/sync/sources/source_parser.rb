@@ -19,8 +19,7 @@ module Agent
           name = checked_name(hash["name"])
           checked_paths(hash, name)
           Vocabulary.reject_unknown_keys(hash, Vocabulary::SOURCE_KEYS, "#{name}: keys nothing reads")
-          type = hash.fetch("type")
-          raise ConfigError, "#{name}: type: #{type.inspect} — expected #{Vocabulary::TYPES.join(", ")}" unless Vocabulary::TYPES.include?(type)
+          type = checked_type(hash, name)
 
           refuse_adoption_keys(hash, name) if type == "framework"
           plugins = rules(hash, name, "plugins")
@@ -34,6 +33,20 @@ module Agent
                      install: command_for(hash, name, type), adopt: adoption(hash["adopt"], name, type),
                      skill_filters: rules(hash, name, "skills"), plugin_filters: plugins,
                      agents: targeting[:include], exclude_agents: targeting[:exclude])
+        end
+
+        # @param hash [Hash]
+        # @param name [String]
+        # @return [String] one of {Vocabulary::TYPES}
+        # @raise [ConfigError] when type: is missing or names nothing the installer implements
+        def checked_type(hash, name)
+          types = Vocabulary::TYPES.join(", ")
+          raise ConfigError, "#{name}: type: is missing; it is one of #{types}" unless hash.key?("type")
+
+          type = hash["type"]
+          raise ConfigError, "#{name}: type: #{type.inspect} is not one of #{types}" unless Vocabulary::TYPES.include?(type)
+
+          type
         end
 
         # A source's name becomes its directory in staging and its owner in
