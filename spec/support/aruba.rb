@@ -9,3 +9,15 @@ Aruba.configure do |config|
   config.command_launcher = :in_process
   config.main_class = Agent::Sync::Launcher
 end
+
+# A marked profile under each example's isolated home.
+module ProfileFixture
+  def install_profile(home, config)
+    root = File.join(home, ".config", "agent-sync", "profile")
+    FileUtils.mkdir_p([File.join(root, "config"), File.join(root, "context")])
+    File.write(File.join(root, ".nsync.yml"), "schema_version: 1\ntype: personal-profile\n")
+    File.write(File.join(root, "config", "configuration.yml"), config)
+  end
+end
+
+RSpec.configure { it.include ProfileFixture, type: :aruba }

@@ -9,7 +9,8 @@ module Agent
         desc "Show every source in the configuration and what it installed"
 
         # @return [void]
-        def call(**)
+        def call(profile: nil, **)
+          paths = paths(profile:)
           out.puts(Sources.new(paths:, reporter:).list)
         end
       end

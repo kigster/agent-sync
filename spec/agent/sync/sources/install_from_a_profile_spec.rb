@@ -1,0 +1,197 @@
+# frozen_string_literal: true
+
+require "json"
+require_relative "sandbox"
+
+# What a profile changes about the sources build: its own resources read in
+# place, its removals honoured, a fetch that cannot half-finish, and nothing
+# outside the work directory reachable from a configuration or a checkout.
+RSpec.describe Agent::Sync::Sources, "#install from a profile" do
+  subject(:sources) { described_class.new(paths:, reporter:, runner:) }
+
+  include_context "with a sources sandbox"
+
+  let(:repo) { upstream(%w[alpha beta]) }
+  let(:remote) { { "name" => "up", "type" => "skills", "repo" => repo, "path" => "skills" } }
+  let(:mine) { { "name" => "mine", "type" => "skills", "local" => "src/skills" } }
+  let(:config) { { "sources" => [remote, mine] } }
+  let(:manifest_file) { File.join(paths.staging, "manifest.json") }
+
+  # @return [Hash] the manifest as written
+  def manifest = JSON.parse(File.read(manifest_file))
+
+  # @param config [Hash]
+  # @return [void]
+  def reconfigure(config) = write_yaml(local_config, config)
+
+  # @return [Exception, nil] what the install raised
+  def attempt
+    sources.install
+    nil
+  rescue Agent::Sync::ConfigError => e
+    e
+  end
+
+  # @return [Array<String>] what a fetch left in staging besides the checkouts it published
+  def scratch = Dir.children(paths.staging).grep(/\A\.fetch-|backup/)
+
+  before { write_skill(File.join(paths.profile, "src", "skills", "notes")) }
+
+  describe "a profile-local skill" do
+    before { sources.install }
+
+    it { expect(installed_skills).to eq(%w[alpha beta notes]) }
+    it { expect(File.realpath(File.join(paths.skills, "notes"))).to eq(File.realpath(File.join(paths.profile, "src", "skills", "notes"))) }
+    it("records no checkout for it") { expect(manifest.fetch("checkouts").keys).to eq(%w[up]) }
+    it("copies nothing into staging") { expect(File).not_to exist(File.join(paths.staging, "mine")) }
+  end
+
+  describe "a profile-local skill with the name of a remote one" do
+    before do
+      write_skill(File.join(paths.profile, "src", "skills", "alpha"))
+      sources.install
+    end
+
+    it("installs the profile's") { expect(File.realpath(File.join(paths.skills, "alpha"))).to start_with(File.realpath(paths.profile)) }
+    it { expect(output).to include("alpha: the profile's mine takes precedence over up") }
+  end
+
+  describe "a local source outside the profile's src/" do
+    let(:mine) { super().merge("local" => "config") }
+
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /must be under the profile's src/) }
+  end
+
+  describe "a local source whose directory links out of the profile" do
+    before do
+      FileUtils.rm_rf(File.join(paths.profile, "src", "skills"))
+      File.symlink(tmp, File.join(paths.profile, "src", "skills"))
+    end
+
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /symbolic link/) }
+
+    it("touches nothing") { expect { attempt }.not_to(change { File.exist?(paths.skills) }) }
+  end
+
+  describe "a source the profile removed" do
+    before do
+      sources.install
+      reconfigure("sources" => [mine])
+      sources.install
+    end
+
+    it { expect(installed_skills).to eq(%w[notes]) }
+    it { expect(File).not_to exist(File.join(paths.staging, "up")) }
+    it { expect(manifest.fetch("checkouts")).to eq({}) }
+    it { expect(output).to include("up: no longer in the profile, removing .sources/up") }
+  end
+
+  describe "a source the profile removed, under a dry run" do
+    before do
+      sources.install
+      reconfigure("sources" => [mine])
+      sources.install(dry_run: true)
+    end
+
+    it { expect(installed_skills).to eq(%w[alpha beta notes]) }
+    it { expect(File).to exist(File.join(paths.staging, "up")) }
+  end
+
+  # Issue #60: a fetch that fails changes nothing that was working.
+  describe "a refetch that fails" do
+    before do
+      sources.install
+      FileUtils.mv(repo, "#{repo}-moved")
+      sources.install(force: true)
+    end
+
+    it("keeps the links") { expect(installed_skills).to eq(%w[alpha beta notes]) }
+    it("keeps the checkout") { expect(File).to exist(File.join(paths.staging, "up", "skills", "alpha", "SKILL.md")) }
+    it("leaves no scratch behind") { expect(scratch).to be_empty }
+    it { expect(output).to include("up: git clone failed") }
+  end
+
+  describe "a first fetch that fails" do
+    let(:repo) { File.join(tmp, "nowhere") }
+
+    before { sources.install }
+
+    it { expect(File).not_to exist(File.join(paths.staging, "up")) }
+    it { expect(scratch).to be_empty }
+    it { expect(manifest.fetch("checkouts")).to eq({}) }
+  end
+
+  describe "a refetch that brings a new skill" do
+    before do
+      sources.install
+      write_skill(File.join(repo, "skills", "gamma"))
+      commit(repo)
+      sources.install(force: true)
+    end
+
+    it { expect(installed_skills).to eq(%w[alpha beta gamma notes]) }
+    it { expect(scratch).to be_empty }
+  end
+
+  describe "a checkout holding a link out of itself" do
+    before do
+      sources.install
+      File.symlink("/etc", File.join(paths.staging, "up", "skills", "escape"))
+      sources.install
+    end
+
+    it { expect(output).to include("up: ").and include("outside").and include("nothing installed from it") }
+    it("installs nothing through it") { expect(installed_skills).not_to include("escape") }
+  end
+
+  describe "a staging directory agent-sync did not make" do
+    before do
+      sources.install
+      FileUtils.mkdir_p(File.join(paths.staging, "other"))
+      reconfigure("sources" => [remote, mine, { "name" => "other", "type" => "skills", "repo" => repo }])
+    end
+
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /already there and agent-sync did not make it/) }
+  end
+
+  describe "a linked skill someone replaced after agent-sync made it" do
+    before do
+      sources.install
+      FileUtils.rm(File.join(paths.skills, "alpha"))
+      File.symlink(File.join(tmp, "up", "skills", "beta"), File.join(paths.skills, "alpha"))
+      sources.install
+    end
+
+    it { expect(output).to include("alpha already exists and was changed after agent-sync installed it") }
+    it { expect(File.readlink(File.join(paths.skills, "alpha"))).to eq(File.join(tmp, "up", "skills", "beta")) }
+  end
+
+  describe "a manifest from before checkouts were recorded" do
+    before do
+      sources.install
+      File.write(manifest_file, JSON.generate("paths" => manifest.fetch("paths")))
+      sources.install
+    end
+
+    it("adopts the checkout it finds") { expect(manifest.fetch("checkouts").keys).to eq(%w[up]) }
+    it { expect(installed_skills).to eq(%w[alpha beta notes]) }
+  end
+
+  describe "a manifest naming a path outside skills/ and plugins/" do
+    before do
+      sources.install
+      File.write(manifest_file, JSON.generate(manifest.merge("paths" => { File.join(tmp, "victim") => "up" })))
+    end
+
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /manifest/) }
+  end
+
+  describe "a manifest that is JSON but not a manifest" do
+    before do
+      FileUtils.mkdir_p(paths.staging)
+      File.write(manifest_file, "[]")
+    end
+
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /not a manifest agent-sync wrote/) }
+  end
+end

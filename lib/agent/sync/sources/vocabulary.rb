@@ -22,8 +22,17 @@ module Agent
         # @return [Array<String>] keys an `agents:` or `executables:` entry may carry
         TOOL_KEYS = %w[name installer exists update].freeze
 
+        # @return [Regexp] a source name: one plain path component
+        NAME = /\A[A-Za-z0-9_][A-Za-z0-9._-]*\z/
+
+        # @return [Array<String>] names that would collide with staging's own files
+        RESERVED_NAMES = %w[manifest.json].freeze
+
+        # @return [Array<String>] the types a bundled or profile-local source may be
+        PLACERS = %w[skills plugin plugins].freeze
+
         # @return [Array<String>] keys a `sources:` entry may carry
-        SOURCE_KEYS = %w[name type repo path install adopt
+        SOURCE_KEYS = %w[name type repo local bundled path install adopt
                          include_skills exclude_skills include_plugins exclude_plugins
                          agents exclude_agents].freeze
 

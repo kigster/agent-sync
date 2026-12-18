@@ -9,7 +9,7 @@ require_relative "sandbox"
 # wherever it pleases, so there is nothing for skills/, plugins/ or the
 # manifest to record, and nothing to prune.
 RSpec.describe Agent::Sync::Sources, "#install" do
-  subject(:sources) { described_class.new(paths:, reporter:, runner:, input:) }
+  subject(:sources) { described_class.new(paths:, reporter:, runner:) }
 
   include_context "with a sources sandbox"
 

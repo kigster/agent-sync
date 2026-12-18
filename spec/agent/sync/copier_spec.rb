@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "json"
 
 RSpec::Matchers.define_negated_matcher :not_change, :change unless RSpec::Matchers.method_defined?(:not_change)
 
@@ -35,7 +36,7 @@ RSpec.describe Agent::Sync::Copier do
   # copy resolves links.
   before do
     write(paths.resources, "config/AGENTS.md", "# instructions\n")
-    write(paths.resources, "context/about.md", "# reference\n")
+    write(paths.profile, "context/about.md", "# reference\n")
     write(paths.resources, "bin/setup-worktree", "#!/usr/bin/env bash\n", mode: 0o755)
     write(gem_root, "exe/pr-review-labels", "#!/usr/bin/env ruby\n", mode: 0o755)
     write(sources, "create-plan/SKILL.md", "---\nname: create-plan\n---\n")
@@ -155,7 +156,7 @@ RSpec.describe Agent::Sync::Copier do
   describe "a second install that brings new items" do
     before do
       first_install
-      write(paths.resources, "context/new.md", "# more context\n")
+      write(paths.profile, "context/new.md", "# more context\n")
       write(paths.skills, "fresh-skill/SKILL.md", "---\nname: fresh-skill\n---\n")
     end
 
@@ -189,6 +190,135 @@ RSpec.describe Agent::Sync::Copier do
       it { is_expected.not_to include("context/new.md") }
       it { expect(output).to include("context/new.md new") }
     end
+  end
+
+  # A skill the profile no longer installs leaves ~/.agents/skills on the
+  # next run, unless someone edited the copy after agent-sync made it.
+  describe "a second install after the profile dropped a skill" do
+    before do
+      write(sources, "spare/SKILL.md", "---\nname: spare\n---\n")
+      FileUtils.ln_s(File.join(sources, "spare"), File.join(paths.skills, "spare"))
+      first_install
+      FileUtils.rm(File.join(paths.skills, "spare"))
+    end
+
+    its(:removed) { is_expected.to eq(1) }
+
+    describe "the tree it leaves" do
+      before { copier.call }
+
+      it { expect(installed).not_to include("skills/spare") }
+      it { expect(installed).to include("skills/create-plan/SKILL.md") }
+      it { expect(output).to include("skills/spare removed: the profile no longer installs it") }
+      it { expect(JSON.parse(File.read(agents_file(".agent-sync-copies.json"))).keys.grep(/\Askills/)).to eq(%w[skills/create-plan]) }
+    end
+
+    describe "when it is a dry run" do
+      let(:dry_run) { true }
+
+      before { copier.call }
+
+      it { expect(installed).to include("skills/spare/SKILL.md") }
+      it { expect(output).to include("skills/spare removed") }
+    end
+
+    describe "when the copy was edited" do
+      before do
+        File.write(agents_file("skills/spare/SKILL.md"), "mine now\n")
+        copier.call
+      end
+
+      it { expect(File.read(agents_file("skills/spare/SKILL.md"))).to eq("mine now\n") }
+      it { expect(output).to include("skills/spare is no longer installed but was edited after agent-sync copied it, left alone") }
+
+      it "forgets it, so the next run does not ask again" do
+        expect(JSON.parse(File.read(agents_file(".agent-sync-copies.json")))).not_to have_key("skills/spare")
+      end
+    end
+  end
+
+  describe "a second install with nothing changed" do
+    before { first_install }
+
+    its(:conflicts) { is_expected.to eq(0) }
+
+    it "says AGENTS.md is current" do
+      summary
+      expect(output).to include("AGENTS.md already up to date")
+    end
+  end
+
+  # The profile's half of AGENTS.md changed: a file still as the last run
+  # wrote it is brought up to date, and one edited by hand is not.
+  describe "a second install after the profile's instructions changed" do
+    before do
+      first_install
+      write(paths.profile, "config/AGENTS.md", "# Personal\n\nnew rule\n")
+    end
+
+    its(:copied) { is_expected.to eq(1) }
+    its(:conflicts) { is_expected.to eq(0) }
+
+    it "installs the new text" do
+      summary
+      expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n\n# Personal\n\nnew rule\n")
+    end
+
+    describe "when the installed file was edited" do
+      before { File.write(agents_file("AGENTS.md"), "edited by hand\n") }
+
+      its(:conflicts) { is_expected.to eq(1) }
+
+      it "leaves it" do
+        summary
+        expect(File.read(agents_file("AGENTS.md"))).to eq("edited by hand\n")
+      end
+    end
+  end
+
+  describe "a skill someone put in ~/.agents/skills by hand" do
+    before do
+      first_install
+      write(paths.agents, "skills/handmade/SKILL.md", "mine\n")
+      copier.call
+    end
+
+    it("is never taken back") { expect(File.read(agents_file("skills/handmade/SKILL.md"))).to eq("mine\n") }
+  end
+
+  describe "a malformed copy record" do
+    before do
+      write(paths.agents, ".agent-sync-copies.json", "[1, 2]")
+    end
+
+    it { expect { summary }.to raise_error(Agent::Sync::ConfigError, /agent-sync-copies\.json/) }
+  end
+
+  describe "a copy record that is not JSON" do
+    before { write(paths.agents, ".agent-sync-copies.json", "{") }
+
+    it { expect { summary }.to raise_error(Agent::Sync::ConfigError, /agent-sync-copies\.json/) }
+  end
+
+  describe "a copy record that is a symbolic link" do
+    before do
+      write(tmp, "elsewhere.json", "{}")
+      FileUtils.mkdir_p(paths.agents)
+      File.symlink(File.join(tmp, "elsewhere.json"), agents_file(".agent-sync-copies.json"))
+    end
+
+    it { expect { summary }.to raise_error(Agent::Sync::ConfigError, /symbolic link/) }
+  end
+
+  describe "profile instructions that replace a generic section" do
+    before do
+      write(paths.resources, "config/AGENTS.md", "# instructions\n\n## Tone\n\nterse\n")
+      write(paths.profile, "config/AGENTS.md", "# Personal\n\n## Tone\n\nwarm\n")
+      copier.call
+    end
+
+    it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n\n# Personal\n\n## Tone\n\nwarm\n") }
+    it { expect(output).to include('AGENTS.md: the profile\'s "Tone" section replaces the generic one') }
   end
 
   describe "a second install, forced" do
@@ -266,7 +396,7 @@ RSpec.describe Agent::Sync::Copier do
   end
 
   describe "narrowing the copy" do
-    subject { Dir.children(paths.agents).sort }
+    subject { Dir.children(paths.agents).reject { it.start_with?(".") }.sort }
 
     before { copier.call }
 
@@ -321,18 +451,9 @@ RSpec.describe Agent::Sync::Copier do
       expect { summary }.to raise_error(described_class::NotBuilt).and(not_change { File.exist?(home) })
     end
 
-    it "says why, and that there is no configuration either" do
+    it "says why" do
       expect { summary }.to raise_error(described_class::NotBuilt)
-      expect(output).to include("generated from configuration.yml", "no configuration.yml yet")
-    end
-
-    describe "when a configuration exists" do
-      before { write(paths.work, "configuration.yml", "sources: []\n") }
-
-      it "does not claim there is none" do
-        expect { summary }.to raise_error(described_class::NotBuilt)
-        expect(output).not_to include("no configuration.yml yet")
-      end
+      expect(output).to include("generated from the profile's configuration")
     end
 
     describe "when it is a dry run" do
@@ -355,7 +476,7 @@ RSpec.describe Agent::Sync::Copier do
   end
 
   describe "when the gem ships no context" do
-    before { FileUtils.rm_rf(File.join(paths.resources, "context")) }
+    before { FileUtils.rm_rf(File.join(paths.profile, "context")) }
 
     its(:skipped) { is_expected.to eq(1) }
 

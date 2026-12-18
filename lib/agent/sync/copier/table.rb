@@ -15,8 +15,8 @@ module Agent
         # @return [Array<Entry, Bundle>] every row, in the order they are copied
         def for(paths)
           [
-            Entry.new(label: "AGENTS.md", source: paths.agents_md_source, part: :agents_md),
-            Entry.new(label: "context", source: File.join(paths.resources, "context")),
+            Instructions.new(generic: paths.agents_md_source, additions: paths.additions),
+            Entry.new(label: "context", source: paths.context),
             Entry.new(label: "skills", source: paths.skills, generated: true, part: :skills),
             Entry.new(label: "plugins", source: paths.plugins, generated: true, part: :plugins),
             Bundle.new(label: "bin", files: bin_files(paths))

@@ -24,14 +24,16 @@ RSpec.shared_context "with a sources sandbox" do
   let(:log) { File.new(File.join(tmp, "output.log"), "a").tap { it.sync = true } }
   let(:reporter) { Agent::Sync::Reporter.new(err: log, color: false) }
   let(:runner) { Agent::Sync::Sources::Runner.new(out: log) }
-  let(:input) { StringIO.new }
-  let(:local_config) { File.join(paths.work, "configuration.yml") }
-  # The whole configuration document, written to the work directory's own
-  # file before each example; nil writes nothing.
+  let(:local_config) { paths.config_file }
+  # The whole configuration document, written into a marked profile before
+  # each example; nil writes no profile at all.
   let(:config) { nil }
 
   before do
     FileUtils.mkdir_p(home)
+    FileUtils.mkdir_p(paths.resources)
+    FileUtils.cp(Agent::Sync::Paths.default.config_schema, paths.config_schema)
+    write_yaml(paths.marker, Agent::Sync::Sources::ConfigurationFile::MARKER) if config
     write_yaml(local_config, config) if config
   end
 

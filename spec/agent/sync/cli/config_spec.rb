@@ -6,53 +6,20 @@ RSpec.describe Agent::Sync::CLI::Config, type: :aruba do
   subject(:command) { last_command_started }
 
   let(:home) { expand_path("home") }
-  let(:target) { File.join(home, ".local", "config", "openlanes-configuration.yml") }
-  let(:example) { File.read(Agent::Sync::Paths.default(home:).example_config) }
-  let(:schema) { File.join(File.dirname(target), "configuration.schema.json") }
+  let(:target) { File.join(home, ".config", "agent-sync", "profile", "config", "configuration.yml") }
 
   before do
     FileUtils.mkdir_p(home)
     set_environment_variable("HOME", home)
+    set_environment_variable("XDG_CONFIG_HOME", File.join(home, ".config"))
     set_environment_variable("AGENT_SYNC_ROOT", expand_path("work"))
   end
 
-  describe "install" do
-    before { run_command_and_stop("agent-sync config install #{flags}", fail_on_error: false) }
+  describe "install, which generate replaced" do
+    before { run_command_and_stop("agent-sync config install", fail_on_error: false) }
 
-    let(:flags) { "" }
-
-    it { is_expected.to have_exit_status(0) }
-    it { expect(File.read(target)).to eq(example) }
-    it { expect(File.read(schema)).to eq(File.read(Agent::Sync::Paths.default(home:).config_schema)) }
-
-    describe "when run with --dry-run" do
-      let(:flags) { "--dry-run" }
-
-      it { is_expected.to have_output(/would copy configuration.schema.json/) }
-      it { expect(File).not_to exist(target) }
-      it { expect(File).not_to exist(schema) }
-    end
-  end
-
-  describe "install over an existing configuration" do
-    before do
-      FileUtils.mkdir_p(File.dirname(target))
-      File.write(target, "agents: []\n")
-      run_command_and_stop("agent-sync config install #{flags}", fail_on_error: false)
-    end
-
-    let(:flags) { "" }
-
-    it { is_expected.to have_output(/already in place/) }
-    it { expect(File.read(target)).to eq("agents: []\n") }
-    it("still refreshes the schema") { expect(File).to exist(schema) }
-
-    describe "when run with --overwrite" do
-      let(:flags) { "--overwrite" }
-
-      it { is_expected.to have_output(/backed up/) }
-      it { expect(File.read(target)).to eq(example) }
-    end
+    it { is_expected.not_to have_exit_status(0) }
+    it { expect(File).not_to exist(target) }
   end
 
   describe "validate" do
@@ -85,14 +52,45 @@ RSpec.describe Agent::Sync::CLI::Config, type: :aruba do
       it { is_expected.to have_exit_status(78) }
       it { is_expected.to have_output(/not valid YAML/) }
     end
+
+    describe "when it is the example the gem ships" do
+      let(:file) { Agent::Sync::Paths.default(home:).example_config }
+
+      it { is_expected.to have_exit_status(0) }
+    end
+
+    describe "when the schema accepts it and the installer does not" do
+      let(:file) do
+        expand_path("candidate.yml").tap { File.write(it, "sources:\n  - name: x\n    type: skills\n    repo: r\n    include_skills: /(/\n") }
+      end
+
+      it { is_expected.to have_exit_status(78) }
+      it { is_expected.to have_output(/candidate\.yml: x: include_skills/) }
+    end
+  end
+
+  describe "validate with no file" do
+    before do
+      install_profile(home, profile) if profile
+      run_command_and_stop("agent-sync config validate", fail_on_error: false)
+    end
+
+    let(:profile) { "sources: []\n" }
+
+    it { is_expected.to have_exit_status(0) }
+    it { is_expected.to have_output(/profile.config.configuration\.yml is valid/) }
+
+    describe "when there is no profile" do
+      let(:profile) { nil }
+
+      it { is_expected.to have_exit_status(78) }
+      it { is_expected.to have_output(/no profile at .*agent-sync generate/) }
+    end
   end
 
   describe "edit" do
     before do
-      if existing
-        FileUtils.mkdir_p(File.dirname(target))
-        File.write(target, existing)
-      end
+      install_profile(home, existing) if existing
       set_environment_variable("EDITOR", editor)
       run_command_and_stop("agent-sync config edit", fail_on_error: false)
     end
@@ -100,9 +98,9 @@ RSpec.describe Agent::Sync::CLI::Config, type: :aruba do
     let(:existing) { nil }
     let(:editor) { "true" }
 
-    describe "when there is no configuration yet" do
+    describe "when there is no profile yet" do
       it { is_expected.to have_exit_status(78) }
-      it { is_expected.to have_output(/config install/) }
+      it { is_expected.to have_output(/generate/) }
     end
 
     describe "when the edit leaves a valid file" do

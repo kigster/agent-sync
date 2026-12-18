@@ -65,7 +65,9 @@ module Agent
         # @return [void]
         def drop(dest, owner)
           short = labels.short(dest)
-          if File.symlink?(dest)
+          if !linker.manifest.unchanged?(dest)
+            reporter.warn("#{short} is no longer installed by #{owner} but has changed, left alone")
+          elsif File.symlink?(dest)
             reporter.note("#{short}: dropped by #{owner}")
             FileUtils.rm_f(dest) unless dry_run
           elsif File.directory?(dest) && File.dirname(dest) == plugins

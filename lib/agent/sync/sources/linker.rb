@@ -14,13 +14,13 @@ module Agent
         # @param reporter [Reporter]
         # @param labels [Labels]
         # @param dry_run [Boolean]
-        # @param force [Boolean] reclaim a path this installer did not put there
-        def initialize(manifest:, reporter:, labels:, dry_run:, force:)
+        # @param local [Array<String>] owners whose content lives in the profile, which win a clash
+        def initialize(manifest:, reporter:, labels:, dry_run:, local: [])
           @manifest = manifest
           @reporter = reporter
           @labels = labels
           @dry_run = dry_run
-          @force = force
+          @local = local
           @installed = {}
           @claimed = {}
         end
@@ -36,10 +36,7 @@ module Agent
         # @param owner [String] manifest key that may claim this path
         # @return [String, nil] dest when it is (or under a dry run would be) linked
         def link(source, dest, owner:)
-          unless claimable?(dest, owner)
-            reporter.warn("#{File.basename(dest)} already exists and was not put there by agent-sync — left alone (pass -f to reclaim it)")
-            return nil
-          end
+          return refuse(dest) unless claimable?(dest)
           return nil if clash?(source, dest, owner)
 
           claimed[dest] = { owner:, source: }
@@ -48,14 +45,21 @@ module Agent
           dest
         end
 
-        # Claims a bundle copy, which is made by the caller rather than here.
+        # Claims a bundle copy, which the block makes, so that it is written
+        # only once the claim holds and recorded only once it is written.
         #
         # @param dest [String]
         # @param owner [String]
-        # @return [void]
+        # @yield writes the copy; not called under a dry run
+        # @return [String, nil] the destination when the claim held, nil when it did not
         def claim(dest, owner)
+          return refuse(dest) unless claimable?(dest)
+          return taken(dest, owner) if installed?(dest)
+
           installed[dest] = owner
+          yield unless dry_run
           manifest.record(dest, owner) unless dry_run
+          dest
         end
 
         # @param dest [String]
@@ -73,8 +77,8 @@ module Agent
         # @return [Boolean]
         attr_reader :dry_run
 
-        # @return [Boolean]
-        attr_reader :force
+        # @return [Array<String>]
+        attr_reader :local
 
         # @return [Hash{String => String}] dest => owner, this run
         attr_reader :installed
@@ -87,23 +91,23 @@ module Agent
         attr_reader :claimed
 
         # Refuse to let an install step land on something it does not own. A
-        # skill folder is either a symlink this installer made, or it is
-        # somebody else's, and silently replacing one is exactly the kind of
-        # "which agent wrote over what" failure this tool goes out of its way
-        # to avoid.
-        #
-        # `--refetch` is the one override: a real, untracked directory sitting
-        # where a source wants to install *is* the staleness that flag exists
-        # to clear.
+        # path is this installer's to replace only when the manifest says it
+        # put it there and it is still exactly what it put there; a skill
+        # folder somebody made, or a copy somebody edited, is theirs.
         #
         # @param dest [String]
-        # @param owner [String]
         # @return [Boolean]
-        def claimable?(dest, owner)
-          return true unless File.exist?(dest)
-          return true if File.symlink?(dest) && manifest.owner(dest) == owner
+        def claimable?(dest)
+          SafePath.reject_link!(File.dirname(dest))
+          (!File.exist?(dest) && !File.symlink?(dest)) || manifest.unchanged?(dest)
+        end
 
-          force
+        # @param dest [String]
+        # @return [nil]
+        def refuse(dest)
+          why = manifest.owner(dest) ? "was changed after agent-sync installed it" : "was not put there by agent-sync"
+          reporter.warn("#{File.basename(dest)} already exists and #{why}; left alone")
+          nil
         end
 
         # Two different things installing under one name is not something to
@@ -122,9 +126,37 @@ module Agent
           prior = claimed[dest]
           return false if prior.nil? || prior[:source] == source
 
-          who = prior[:owner] == owner ? owner : "#{owner} and #{prior[:owner]}"
-          reporter.bad("#{File.basename(dest)}: #{who} would install both #{labels.short(prior[:source])} and #{labels.short(source)} here — kept the first")
+          if local.include?(prior[:owner]) && prior[:owner] != owner
+            precedence(dest, prior[:owner], owner)
+          else
+            who = prior[:owner] == owner ? owner : "#{owner} and #{prior[:owner]}"
+            reporter.bad("#{File.basename(dest)}: #{who} would install both #{labels.short(prior[:source])} and #{labels.short(source)} here — kept the first")
+          end
           true
+        end
+
+        # A private resource and a bundled or remote one under the same name is
+        # the profile overriding the default, which it may do, out loud.
+        #
+        # @param dest [String]
+        # @param winner [String] the profile-local owner
+        # @param loser [String]
+        # @return [void]
+        def precedence(dest, winner, loser)
+          reporter.warn("#{File.basename(dest)}: the profile's #{winner} takes precedence over #{loser}")
+        end
+
+        # @param dest [String] a bundle this run already copied
+        # @param owner [String] the source that wanted it too
+        # @return [nil]
+        def taken(dest, owner)
+          first = installed[dest]
+          if local.include?(first)
+            precedence(dest, first, owner)
+          else
+            reporter.bad("#{labels.short(dest)}: #{first} installed it first this run, kept that copy")
+          end
+          nil
         end
 
         # @param source [String]
@@ -134,6 +166,8 @@ module Agent
         def write_link(source, dest, owner)
           already_right = File.symlink?(dest) && File.readlink(dest) == source
           unless already_right
+            # Only ever something {#claimable?} admitted: a link or a copy
+            # this installer made and nobody has touched since.
             FileUtils.rm_rf(dest) if File.exist?(dest) || File.symlink?(dest)
             FileUtils.mkdir_p(File.dirname(dest))
             FileUtils.ln_s(source, dest)

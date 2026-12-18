@@ -4,21 +4,28 @@ module Agent
   module Sync
     module CLI
       module Config
-        # Checks the configuration in use against the JSON schema.
+        # Checks the profile's configuration, or any other file, twice: against
+        # the JSON schema an editor reads, and against the installer's own checks.
         class Validate < Command
-          desc "Check the configuration against configuration.schema.json"
+          desc "Check the profile's configuration (or FILE) against the schema and the installer's checks"
 
-          argument :file, required: false, desc: "The file to check; defaults to the configuration in use"
+          argument :file, required: false, desc: "The file to check; defaults to the profile's configuration"
 
-          example ["", "~/.openlanes-configuration.yml"]
+          example ["", "candidate.yml"]
 
           # @param file [String, nil]
+          # @param profile [String, nil] a profile other than the default
           # @return [void]
-          # @raise [ConfigError] when the file breaks the schema
-          def call(file: nil, **)
-            target = file || paths.config_file
-            ConfigurationSchema.new(paths.config_schema).check!(target)
-            reporter.ok("#{target} is valid")
+          # @raise [ConfigError] when there is no valid profile, or the file breaks the schema
+          def call(file: nil, profile: nil, **)
+            paths = paths(profile:)
+            unless file
+              Sources.new(paths:, reporter:).ready!
+              file = paths.config_file
+            end
+            ConfigurationSchema.new(paths.config_schema).check!(file)
+            Sources.validate_file(file)
+            reporter.ok("#{file} is valid")
           end
         end
       end

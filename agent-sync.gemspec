@@ -6,13 +6,12 @@ Gem::Specification.new do |spec|
   spec.name = "agent-sync"
   spec.version = Agent::Sync::VERSION
   spec.authors = ["Konstantin Gredeskoul"]
-  spec.email = ["kigster@gmail.com"]
 
-  spec.summary = "Keep a development laptop/machine's coding agents, skills and plugins and tools in sync with your configuration file."
-  spec.description = "agent-sync (also nsync) reads one configuration file and installs the coding " \
-                     "agents, executables, skills, plugins and commands it lists into ~/.agents, then " \
-                     "links them into ~/.claude. It also ships pr-review-labels, which applies the " \
-                     "emoji-review verdict labels to a GitHub pull request."
+  spec.summary = "Keep a development machine's coding agents, skills, plugins and tools in sync with your personal profile."
+  spec.description = "agent-sync (also nsync) reads the configuration in your personal profile, a private " \
+                     "git repository, and installs the coding agents, executables, skills, plugins and " \
+                     "commands it lists into ~/.agents, then links them into ~/.claude. It also ships " \
+                     "pr-review-labels, which applies the emoji-review verdict labels to a GitHub pull request."
 
   spec.homepage = "https://github.com/kigster/agent-sync"
   spec.license = "MIT"
@@ -26,7 +25,9 @@ Gem::Specification.new do |spec|
   # resources/, which holds everything copied into ~/.agents.
   spec.files = IO.popen(%w[git ls-files -z], chdir: __dir__, err: IO::NULL) do |ls|
     ls.readlines("\x0", chomp: true).select do |f|
-      f.start_with?("lib/", "exe/", "resources/") || %w[README.md LICENSE.txt CHANGELOG.md].include?(f)
+      f.start_with?("lib/", "exe/", "resources/skills/", "resources/bin/", "resources/profile/") ||
+        %w[README.md LICENSE.txt CHANGELOG.md resources/config/AGENTS.md
+           resources/configuration.example.yml resources/configuration.schema.json].include?(f)
     end
   end
   spec.bindir = "exe"
@@ -37,6 +38,8 @@ Gem::Specification.new do |spec|
   spec.add_dependency "dry-cli-autocomplete", "~> 0.6"
   spec.add_dependency "dry-cli-help", "~> 0.6"
   spec.add_dependency "dry-cli-ui", "~> 0.7"
+  spec.add_dependency "inquirex", "~> 0.12.1"
   spec.add_dependency "json_schemer", "~> 2.5"
+  spec.add_dependency "tty-prompt", "~> 0.23"
   spec.add_dependency "zeitwerk", "~> 2.8"
 end

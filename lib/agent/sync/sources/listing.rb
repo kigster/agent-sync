@@ -50,7 +50,12 @@ module Agent
 
         # @param source [Source]
         # @return [String] where this source comes from
-        def origin(source) = source.runs? ? "$ #{source.install}" : source.repo.to_s
+        def origin(source)
+          return "the gem's own skills" if source.bundled
+          return "profile #{source.local}" if source.local
+
+          source.runs? ? "$ #{source.install}" : source.repo.to_s
+        end
 
         # A cloned repository can say which commit it is on; a command can only
         # say whether it has left anything behind.
@@ -58,6 +63,8 @@ module Agent
         # @param source [Source]
         # @return [String]
         def state(source)
+          return "in place" if source.local || source.bundled
+
           checkout = Checkout.new(source:, staging:)
           return checkout.ran? ? "installed" : "not run" if source.runs?
 

@@ -62,8 +62,8 @@ module Agent
 
           dest = File.join(plugins, name)
           reporter.note("#{source.name}: installing plugin -> plugins/#{name}")
-          write(bundle_dir, dest) unless dry_run
-          linker.claim(dest, source.name)
+          return unless linker.claim(dest, source.name) { write(bundle_dir, dest) }
+
           reporter.ok("plugins/#{name}")
 
           return unless source.adopts?("skills")

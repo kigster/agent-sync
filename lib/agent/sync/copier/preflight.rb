@@ -74,12 +74,8 @@ module Agent
         # @return [void]
         # @raise [NotBuilt]
         def refuse_unbuilt(name)
-          explain("#{name}/ is generated from configuration.yml, not shipped, so a",
-                  "fresh machine has none until the sources build makes it.")
-          unless paths.config_candidates.any? { File.file?(it) }
-            explain("There is no configuration.yml yet either: the build seeds one",
-                    "from configuration.example.yml and stops so you can read it.")
-          end
+          explain("#{name}/ is generated from the profile's configuration, not shipped,",
+                  "so a fresh machine has none until the sources build makes it.")
           explain("Copying without it would install a tree with no #{name} in it and",
                   "call that success, so this stops here instead.")
           raise NotBuilt, "no #{name}/ to copy"

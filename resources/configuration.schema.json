@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/kigster/openlanes/configuration.schema.json",
-  "title": "openlanes configuration",
-  "description": "What a machine should have: which coding agents, which other executables, and which skills and plugins to give them. Read by exe/install-sources from configuration.yml.",
+  "$id": "https://github.com/kigster/agent-sync/configuration.schema.json",
+  "title": "agent-sync profile configuration",
+  "description": "What a machine should have: which coding agents, which other executables, and which skills and plugins to give them. Read by `agent-sync install` from the profile's config/configuration.yml.",
   "type": "object",
   "properties": {
     "agents": {
@@ -24,7 +24,8 @@
       "description": "Where skills and plugin bundles come from.",
       "items": {
         "$ref": "#/$defs/source"
-      }
+      },
+      "uniqueItems": true
     }
   },
   "unevaluatedProperties": false,
@@ -90,7 +91,9 @@
       "description": "One entry under `sources:`. The type decides how it is fetched; everything else narrows what it contributes.",
       "properties": {
         "name": {
-          "$ref": "#/$defs/name"
+          "type": "string",
+          "pattern": "^(?![Mm][Aa][Nn][Ii][Ff][Ee][Ss][Tt]\\.[Jj][Ss][Oo][Nn]$)[A-Za-z0-9_][A-Za-z0-9._-]*$",
+          "description": "Its directory in staging and its owner in the manifest: one path component of letters, digits, `.`, `_` and `-`, compared ignoring case. Two sources may not share a name."
         },
         "type": {
           "enum": [
@@ -104,7 +107,8 @@
         },
         "path": {
           "type": "string",
-          "description": "The directory inside the source to install from. Defaults to the repository root, or to whichever of .claude/ or .agents/ a command wrote to."
+          "description": "The directory inside the source to install from, relative, with no `.` or `..` parts. Defaults to the repository root, or to whichever of .claude/ or .agents/ a command wrote to.",
+          "pattern": "^(?!(?:.*/)?\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+(?:/[^/\\\\\\u0000-\\u001f]+)*$"
         },
         "adopt": {
           "type": "array",
@@ -182,7 +186,7 @@
       }
     },
     "fetchedOneWay": {
-      "description": "A source is cloned or it runs a command, never both. Each branch declares the key it permits, so the matching branch evaluates it and the source's unevaluatedProperties rejects the other. No `not` clause is needed: naming `install:` on a source that clones leaves it unevaluated, which is already the error.",
+      "description": "A source is cloned, runs a command, is the gem's bundled skills, or is read from the profile: exactly one. Each branch declares the key it permits, so the matching branch evaluates it and the source's unevaluatedProperties rejects the others.",
       "oneOf": [
         {
           "properties": {
@@ -226,6 +230,69 @@
           "required": [
             "install"
           ]
+        },
+        {
+          "description": "The skills the gem ships, read where the gem installed them.",
+          "properties": {
+            "type": {
+              "const": "skills"
+            },
+            "bundled": {
+              "const": true,
+              "description": "The gem's own skills. Leave the source out to install none of them; narrow it with include_skills or exclude_skills."
+            }
+          },
+          "required": [
+            "bundled"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "adopt"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "description": "Skills or plugins checked into the profile, read in place.",
+          "properties": {
+            "type": {
+              "enum": [
+                "skills",
+                "plugin",
+                "plugins"
+              ]
+            },
+            "local": {
+              "type": "string",
+              "pattern": "^src/(?!(?:.*/)?\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+(?:/[^/\\\\\\u0000-\\u001f]+)*$",
+              "description": "A directory under the profile's src/, such as src/skills."
+            }
+          },
+          "required": [
+            "local"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "adopt"
+                ]
+              }
+            ]
+          }
         }
       ]
     },

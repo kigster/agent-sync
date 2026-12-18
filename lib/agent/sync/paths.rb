@@ -15,7 +15,10 @@ module Agent
     # @!attribute [r] config_home
     #   @return [String] $XDG_CONFIG_HOME or ~/.config, where opencode and
     #     the agents.md proposal look for a global AGENTS.md
-    Paths = Data.define(:resources, :work, :agents, :claude, :home, :codex, :config_home) do
+    # @!attribute [r] profile
+    #   @return [String] the personal profile, a private git repository whose
+    #     configuration decides everything installed
+    Paths = Data.define(:resources, :work, :agents, :claude, :home, :codex, :config_home, :profile) do
       # @param env [Hash{String => String}] usually ENV
       # @param home [String] the user's home directory
       # @return [Paths] the defaults, each overridable through env
@@ -45,8 +48,10 @@ module Agent
       # @param home [String]
       # @param codex [String] defaults to ~/.codex
       # @param config_home [String] defaults to ~/.config
+      # @param profile [String] defaults to <config_home>/agent-sync/profile
       def initialize(resources:, work:, agents:, claude:, home:,
-                     codex: File.join(home, ".codex"), config_home: File.join(home, ".config"))
+                     codex: File.join(home, ".codex"), config_home: File.join(home, ".config"),
+                     profile: File.join(config_home, "agent-sync", "profile"))
         super
       end
 
@@ -59,19 +64,33 @@ module Agent
       # @return [String] the instructions as the gem ships them
       def agents_md_source = File.join(resources, "config", "AGENTS.md")
 
-      # @return [String] the machine's configuration, which `config install` writes
-      def home_config = File.join(home, ".local", "config", "openlanes-configuration.yml")
-
-      # The files a configuration is read from, first one present wins.
+      # Where versions before the profile kept the configuration. Install
+      # names them when it refuses, and never reads them.
       #
       # @return [Array<String>]
-      def config_candidates
-        [home_config, File.join(home, ".openlanes-configuration.yml"),
+      def legacy_configs
+        [File.join(home, ".local", "config", "openlanes-configuration.yml"),
+         File.join(home, ".openlanes-configuration.yml"),
          File.join(work, "configuration.yml")]
       end
 
-      # @return [String] the configuration in use, or where `config install` puts one
-      def config_file = config_candidates.find { File.file?(it) } || home_config
+      # @return [String] the configuration that decides what is installed
+      def config_file = File.join(profile, "config", "configuration.yml")
+
+      # @return [Boolean] whether the profile is the one every command finds without --profile
+      def default_profile? = profile == File.join(config_home, "agent-sync", "profile")
+
+      # @return [String] the file that says a directory is a profile, and which format it is in
+      def marker = File.join(profile, ".nsync.yml")
+
+      # @return [String] the profile's own instructions, added to the generic ones
+      def additions = File.join(profile, "config", "AGENTS.md")
+
+      # @return [String] the profile's context, copied to ~/.agents/context
+      def context = File.join(profile, "context")
+
+      # @return [String] the neutral skeleton `generate` copies into a new profile
+      def profile_template = File.join(resources, "profile")
 
       # @return [String] the template every configuration starts from
       def example_config = File.join(resources, "configuration.example.yml")

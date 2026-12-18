@@ -5,22 +5,20 @@ require "fileutils"
 module Agent
   module Sync
     class Linker
-      # One linking run, step by step: the gems, the source check, the
-      # instruction links, the shared folders, and the closing tally. The
-      # selection decides which steps run: --agents-md alone makes only the
-      # instruction links and installs no gems.
+      # One linking run, step by step: the source check, the instruction
+      # links, the shared folders, and the closing tally. The selection
+      # decides which steps run: --agents-md alone makes only the instruction
+      # links. Linking installs nothing; every executable comes from the
+      # profile's `executables:`.
       class Run
         # @param context [Context]
-        # @param runner [#system, nil] passed to {RequiredGems}; nil installs no gems
-        def initialize(context, runner:)
+        def initialize(context)
           @context = context
-          @runner = runner
         end
 
         # @return [Summary]
         # @raise [MissingSourceError]
         def call
-          RequiredGems.new(context, runner:).call if runner && environment?
           header
           present = source_present?
           FileUtils.mkdir_p(paths.claude) unless context.dry_run
@@ -33,8 +31,6 @@ module Agent
 
         # @return [Context]
         attr_reader :context
-        # @return [#system, nil]
-        attr_reader :runner
 
         # @return [Paths]
         def paths = context.paths
@@ -45,7 +41,7 @@ module Agent
         # @return [Boolean] whether this run makes the instruction links
         def instructions? = context.selection.include?(:agents_md)
 
-        # @return [Boolean] whether this run links the shared folders and installs the gems
+        # @return [Boolean] whether this run links the shared folders
         def environment? = context.selection.environment?
 
         # @return [void]

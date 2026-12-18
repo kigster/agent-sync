@@ -3,8 +3,8 @@
 module Agent
   module Sync
     module CLI
-      # The `config` subcommands: install, edit and validate the machine's
-      # configuration file.
+      # The `config` subcommands: edit and validate the profile's
+      # config/configuration.yml. `generate` creates the profile.
       module Config
       end
     end

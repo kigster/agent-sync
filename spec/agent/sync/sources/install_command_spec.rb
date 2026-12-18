@@ -9,7 +9,7 @@ require_relative "sandbox"
 # write to ~/.claude/skills is what keeps its output inside the manifest, the
 # filters and the prune that every other source type relies on.
 RSpec.describe Agent::Sync::Sources, "#install" do
-  subject(:sources) { described_class.new(paths:, reporter:, runner:, input:) }
+  subject(:sources) { described_class.new(paths:, reporter:, runner:) }
 
   include_context "with a sources sandbox"
 
@@ -71,6 +71,39 @@ RSpec.describe Agent::Sync::Sources, "#install" do
 
   # npx re-downloads its package every time, and an install is run several
   # times a day.
+  # Issue #60: output the command wrote before failing is never taken for a
+  # finished install, so the next run tries again.
+  describe "a command that writes part of a skill and then fails" do
+    let(:command) do
+      File.join(tmp, "half").tap do |script|
+        File.write(script, "#!/bin/sh\nprintf x >> #{tally.shellescape}\n#{skill_line(".claude/skills/alpha")}\nexit 4\n")
+        File.chmod(0o755, script)
+      end
+    end
+
+    before { sources.install }
+
+    it { expect(installed_skills).to be_empty }
+    it("publishes nothing to staging") { expect(File).not_to exist(File.join(paths.staging, "cmd")) }
+    it("leaves no scratch") { expect(Dir.children(paths.staging).grep(/\A\.fetch-/)).to be_empty }
+
+    describe "and the next run" do
+      before { sources.install }
+
+      it("runs it again") { expect(runs).to eq(2) }
+    end
+
+    describe "and the next run, once the command works" do
+      before do
+        write_yaml(local_config, "sources" => [source.merge("install" => installer(name: "fixed", skills: %w[alpha], tally:))])
+        sources.install
+      end
+
+      it { expect(installed_skills).to eq(%w[alpha]) }
+      it { expect(runs).to eq(2) }
+    end
+  end
+
   describe "a second install" do
     before { 2.times { sources.install } }
 

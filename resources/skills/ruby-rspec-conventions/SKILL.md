@@ -10,7 +10,6 @@ languages:
 category: unit-testing
 license: MIT
 metadata:
-  author: Konstantin Gredeskoul
   version: '1.0'
 ---
 
@@ -252,7 +251,7 @@ RSpec.describe UserService do
 
   context 'when creating a user' do
     it 'saves to repository' do
-      service.create('Alice', 'alice@test.com')
+      service.create('Alice', 'sample@example.invalid')
       expect(repo).to have_received(:save).once
     end
   end
@@ -263,7 +262,7 @@ end
 
 ```ruby
 # Doubles
-user = double('User', name: 'Alice', email: 'alice@test.com')
+user = double('User', name: 'Alice', email: 'sample@example.invalid')
 user = instance_double(User, name: 'Alice')
 
 # Stubs
@@ -272,7 +271,7 @@ allow(service).to receive(:fetch).with('id').and_return(user)
 
 # Expectations
 expect(service).to receive(:save).once
-expect(service).to receive(:notify).with('alice@test.com')
+expect(service).to receive(:notify).with('sample@example.invalid')
 expect(service).not_to receive(:delete)
 ```
 

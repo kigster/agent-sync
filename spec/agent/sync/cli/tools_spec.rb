@@ -24,8 +24,8 @@ RSpec.describe Agent::Sync::CLI::Tools, type: :aruba do
   let(:arguments) { "agents" }
 
   before do
-    FileUtils.mkdir_p(File.join(home, ".local", "config"))
-    File.write(File.join(home, ".local", "config", "openlanes-configuration.yml"), configuration) if configuration
+    set_environment_variable("XDG_CONFIG_HOME", File.join(home, ".config"))
+    install_profile(home, configuration) if configuration
     { "HOME" => home, "AGENT_SYNC_ROOT" => expand_path("work") }.each { |name, value| set_environment_variable(name, value) }
     run_command_and_stop("agent-sync #{arguments}", fail_on_error: false)
   end

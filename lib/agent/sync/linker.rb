@@ -38,18 +38,16 @@ module Agent
       # @param dry_run [Boolean] report what would happen, write nothing
       # @param force [Boolean] also repoint symlinks aimed somewhere else; never
       #   touches a real file or directory
-      # @param runner [#system, nil] runs `gem install`; nil skips the gems, as refresh and specs do
       # @param selection [Selection] :agents_md makes the instruction links;
-      #   any other part makes the shared folder links and installs the gems
+      #   any other part makes the shared folder links
       # @param moves [Copier::Moves] what the copy step moved or removed,
       #   which a dry run treats as done; see {Copier#moves}
-      def initialize(paths:, reporter:, dry_run: false, force: false, runner: Kernel, selection: Selection.everything,
+      def initialize(paths:, reporter:, dry_run: false, force: false, selection: Selection.everything,
                      moves: Copier::Moves.none)
         @paths = paths
         @reporter = reporter
         @dry_run = dry_run
         @force = force
-        @runner = runner
         @selection = selection
         @moves = moves
       end
@@ -62,7 +60,7 @@ module Agent
       #   has no AGENTS.md while the run links it
       def call
         context = Context.new(paths:, reporter:, tally: Tally.new, dry_run:, force:, selection:, moves:)
-        Run.new(context, runner:).call
+        Run.new(context).call
       end
 
       private
@@ -75,8 +73,6 @@ module Agent
       attr_reader :dry_run
       # @return [Boolean]
       attr_reader :force
-      # @return [#system]
-      attr_reader :runner
       # @return [Selection]
       attr_reader :selection
       # @return [Copier::Moves]

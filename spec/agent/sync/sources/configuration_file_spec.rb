@@ -2,134 +2,160 @@
 
 require_relative "sandbox"
 
+# Finding the profile, and refusing everything that is not one, before any
+# installer runs or anything is written.
 RSpec.describe Agent::Sync::Sources::ConfigurationFile do
-  subject(:file) { described_class.new(paths:, reporter:, runner:, input:, env:) }
+  subject(:file) { described_class.new(paths:, reporter:, runner:) }
 
   include_context "with a sources sandbox"
 
-  let(:env) { {} }
-  let(:home_config) { File.join(home, ".local", "config", "openlanes-configuration.yml") }
-  let(:dot_config) { File.join(home, ".openlanes-configuration.yml") }
-  let(:example) { { "sources" => [{ "name" => "up", "type" => "skills", "repo" => "/nowhere", "path" => "skills" }] } }
+  # @return [String, nil] what load refused with, or nil when it did not
+  def refusal
+    file.load
+    nil
+  rescue Agent::Sync::ConfigError => e
+    e.message
+  end
 
-  describe "where the configuration is read from" do
-    describe "when all three exist" do
-      before { [home_config, dot_config, local_config].each { write_yaml(it, {}) } }
+  # @return [Array<String>] every path under the sandbox, to prove nothing was written
+  def tree = Dir.glob("**/*", File::FNM_DOTMATCH, base: tmp).reject { it.end_with?("output.log") }.sort
 
-      its(:path) { is_expected.to eq(home_config) }
-      its(:label) { is_expected.to eq("~/.local/config/openlanes-configuration.yml") }
+  describe "a valid profile" do
+    let(:config) { { "sources" => [] } }
 
-      it "announces it" do
-        file.ready?
-        expect(output).to include("reading ~/.local/config/openlanes-configuration.yml")
-      end
+    its(:path) { is_expected.to eq(File.join(home, ".config", "agent-sync", "profile", "config", "configuration.yml")) }
+    its(:load) { is_expected.to be_a(Agent::Sync::Sources::Configuration) }
+    its(:modified?) { is_expected.to be(false) }
+
+    describe "with a legacy configuration as well" do
+      before { write_yaml(paths.legacy_configs.first, "sorces" => []) }
+
+      it("reads the profile and ignores the legacy file") { expect(file.load.sources).to eq([]) }
     end
 
-    describe "when the dot file and the work directory's own exist" do
-      before { [dot_config, local_config].each { write_yaml(it, {}) } }
-
-      its(:path) { is_expected.to eq(dot_config) }
-
-      it "announces it" do
-        file.ready?
-        expect(output).to include("reading ~/.openlanes-configuration.yml")
+    describe "under $XDG_CONFIG_HOME" do
+      let(:paths) do
+        super().with(config_home: File.join(tmp, "xdg"), profile: File.join(tmp, "xdg", "agent-sync", "profile"))
       end
+
+      its(:label) { is_expected.to eq("#{tmp}/xdg/agent-sync/profile/config/configuration.yml") }
+      its(:load) { is_expected.to be_a(Agent::Sync::Sources::Configuration) }
     end
 
-    describe "when only the work directory's own exists" do
-      let(:config) { {} }
+    describe "reached through a symlink" do
+      let(:config) { nil }
+      let(:real) { File.join(home, ".config", "agent-sync", "profile") }
+      let(:paths) { super().with(profile: File.join(tmp, "linked-profile")) }
 
-      its(:path) { is_expected.to eq(local_config) }
-      its(:ready?) { is_expected.to be(true) }
-
-      it "reads it without announcing it" do
-        file.ready?
-        expect(output).not_to include("reading ")
-      end
-    end
-
-    describe "when a home configuration exists" do
       before do
-        write_yaml(dot_config, {})
-        write_yaml(paths.example_config, example)
-        file.ready?
+        write_yaml(File.join(real, ".nsync.yml"), described_class::MARKER)
+        write_yaml(File.join(real, "config", "configuration.yml"), "sources" => [])
+        File.symlink(real, paths.profile)
       end
 
-      it("seeds nothing") { expect(File.exist?(local_config)).to be(false) }
+      its(:load) { is_expected.to be_a(Agent::Sync::Sources::Configuration) }
+    end
+
+    describe "whose configuration is a symlink" do
+      before do
+        File.rename(local_config, File.join(tmp, "elsewhere.yml"))
+        File.symlink(File.join(tmp, "elsewhere.yml"), local_config)
+      end
+
+      it { expect(refusal).to include('configuration.yml is a symbolic link') }
+    end
+
+    describe "whose context links outside it" do
+      before do
+        FileUtils.mkdir_p(File.join(paths.profile, "context"))
+        File.symlink("/etc", File.join(paths.profile, "context", "escape"))
+      end
+
+      it { expect(refusal).to include('links to /etc, outside') }
+    end
+
+    describe "whose configuration is not YAML" do
+      before { File.write(local_config, "sources: [\n") }
+
+      it { expect(refusal).to start_with("~/.config/agent-sync/profile/config/configuration.yml: ") }
     end
   end
 
-  # Without a terminal there is nobody to ask: the same shape as cron, CI or
-  # an agent harness, and the branch that matters most, because it is the one
-  # where nobody is watching.
-  describe "a first run with no configuration" do
-    before { write_yaml(paths.example_config, example) }
+  describe "a profile under git" do
+    let(:config) { { "sources" => [] } }
 
-    its(:ready?) { is_expected.to be(false) }
-    its(:path) { is_expected.to be_nil }
+    before { commit(paths.profile) }
 
-    describe "after it has run" do
-      before { file.ready? }
+    its(:modified?) { is_expected.to be(false) }
 
-      it("seeds the work directory's own file") { expect(YAML.safe_load_file(local_config)).to eq(example) }
-      it { expect(output).to include("seeded ~/.local/share/agent-sync/configuration.yml from configuration.example.yml") }
-      it { expect(output).to include("nobody here to ask") }
+    describe "with an uncommitted edit to its configuration" do
+      before { write_yaml(local_config, "sources" => [], "agents" => []) }
+
+      its(:modified?) { is_expected.to be(true) }
+      its(:load) { is_expected.to be_a(Agent::Sync::Sources::Configuration) }
     end
 
-    describe "when somebody at a terminal says yes" do
-      let(:input) { instance_double(IO, tty?: true, gets: "y\n") }
+    describe "with an uncommitted edit elsewhere" do
+      before { File.write(File.join(paths.profile, "README.md"), "mine\n") }
 
-      its(:ready?) { is_expected.to be(true) }
-    end
-
-    describe "when somebody at a terminal says no" do
-      let(:input) { instance_double(IO, tty?: true, gets: "\n") }
-
-      before { file.ready? }
-
-      it { expect(output).to include("edit ~/.local/share/agent-sync/configuration.yml and run again") }
-    end
-
-    describe "when somebody at a terminal says no, with an editor set" do
-      let(:input) { instance_double(IO, tty?: true, gets: "n\n") }
-      let(:env) { { "VISUAL" => "true" } }
-
-      before { file.ready? }
-
-      it { expect(output).to include("opening it in true") }
-    end
-
-    describe "when there is no example to seed from either" do
-      before { FileUtils.rm_f(paths.example_config) }
-
-      it { expect { file.ready? }.to raise_error(Agent::Sync::ConfigError, %r{\Ano configuration \(~/\.local/config}) }
+      its(:modified?) { is_expected.to be(false) }
     end
   end
 
-  describe "the next install, now that the file is there" do
-    subject(:sources) { Agent::Sync::Sources.new(paths:, reporter:, runner:, input:) }
+  describe "a directory without the marker" do
+    let(:config) { { "sources" => [] } }
 
-    let(:example) { { "sources" => [{ "name" => "up", "type" => "skills", "repo" => upstream(%w[alpha]), "path" => "skills" }] } }
+    before { File.delete(paths.marker) }
 
-    before { write_yaml(paths.example_config, example) }
+    it { expect(refusal).to include('is not an agent-sync profile') }
+  end
 
-    it { expect(sources.install).to eq(:seeded) }
+  describe "a marker that says something else" do
+    let(:config) { { "sources" => [] } }
 
-    describe "after the seed" do
-      before { sources.install }
+    before { write_yaml(paths.marker, "schema_version" => 2, "type" => "personal-profile") }
 
-      it("installed nothing yet") { expect(File.exist?(paths.skills)).to be(false) }
+    it { expect(refusal).to include('is not an agent-sync profile') }
+  end
 
-      it "installs" do
-        sources.install
-        expect(installed_skills).to eq(%w[alpha])
+  describe "a marker that is not YAML" do
+    let(:config) { { "sources" => [] } }
+
+    before { File.write(paths.marker, "[\n") }
+
+    it { expect(refusal).to include('.nsync.yml is not YAML') }
+  end
+
+  describe "a profile with no configuration in it" do
+    let(:config) { { "sources" => [] } }
+
+    before { File.delete(local_config) }
+
+    it { expect(refusal).to match(%r{no configuration at .*needs config/configuration\.yml}) }
+  end
+
+  describe "no profile and nothing else" do
+    it { expect(refusal).to eq("no profile at ~/.config/agent-sync/profile; run `agent-sync generate` to create one") }
+
+    it "writes nothing" do
+      expect { refusal }.not_to(change { tree })
+    end
+  end
+
+  [%w[~/.local/config/openlanes-configuration.yml 0], %w[~/.openlanes-configuration.yml 1],
+   %w[~/.local/share/agent-sync/configuration.yml 2]].each do |label, index|
+    describe "only a legacy configuration at #{label}" do
+      let(:legacy) { paths.legacy_configs.fetch(index.to_i) }
+
+      before { write_yaml(legacy, "sources" => []) }
+
+      it { expect(refusal).to include("only a configuration from an older version at #{label}") }
+      it { expect(refusal).to include("1. agent-sync generate --flow minimal", "agent-sync config validate") }
+      it { expect(refusal).to include("#{label} is left as it is") }
+
+      it "leaves it, and everything else, as it was" do
+        expect { refusal }.not_to(change { [tree, File.read(legacy)] })
       end
     end
-  end
-
-  describe "#load" do
-    before { write_yaml(local_config, "sorces" => []) }
-
-    it("names the file in front of what is wrong") { expect { file.load }.to raise_error(Agent::Sync::ConfigError, %r{\A~/\.local/share/agent-sync/configuration\.yml: keys nothing reads at the top level: sorces \(did you mean sources\?\)}) }
   end
 end

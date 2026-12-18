@@ -34,7 +34,6 @@ module Agent
         @force = force
         @selection = selection
         @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selection:)
-        @placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:)
         @carryover = Carryover.new(paths:, reporter:, dry_run:, force:)
       end
 
@@ -46,8 +45,11 @@ module Agent
         preflight.require_built!
         header
         preflight.release_link!
+        provenance = Provenance.load(paths.agents)
         FileUtils.mkdir_p(paths.agents) unless dry_run
+        placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:, provenance:)
         summary = carry_over + Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
+        provenance.save unless dry_run
         footer(summary)
         summary
       end
@@ -78,9 +80,6 @@ module Agent
 
       # @return [Preflight] the checks that can stop the run before it copies
       attr_reader :preflight
-
-      # @return [Placer] what installs one row
-      attr_reader :placer
 
       # @return [Carryover] what moves AGENTS.md from where installs before 3.1 put it
       attr_reader :carryover

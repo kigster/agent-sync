@@ -7,7 +7,7 @@ require_relative "sandbox"
 # throwaway home and a throwaway work directory: skills, plugin and plugins
 # sources. Command sources are in install_command_spec.rb.
 RSpec.describe Agent::Sync::Sources, "#install" do
-  subject(:sources) { described_class.new(paths:, reporter:, runner:, input:) }
+  subject(:sources) { described_class.new(paths:, reporter:, runner:) }
 
   include_context "with a sources sandbox"
 
@@ -159,7 +159,7 @@ RSpec.describe Agent::Sync::Sources, "#install" do
       sources.install
     end
 
-    it { expect(output).to include("skills/alpha is no longer installed by up but is not a symlink — left alone") }
+    it { expect(output).to include("skills/alpha is no longer installed by up but has changed, left alone") }
     it { expect(File.directory?(File.join(paths.skills, "alpha"))).to be(true) }
   end
 
@@ -170,20 +170,18 @@ RSpec.describe Agent::Sync::Sources, "#install" do
     before do
       sources.install
       File.write(manifest_file, JSON.generate("paths" => JSON.parse(File.read(manifest_file))["paths"].merge(ghost => "up")))
-      sources.install
     end
 
-    it("forgets it") { expect(JSON.parse(File.read(manifest_file))["paths"]).not_to have_key(ghost) }
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /manifest/) }
   end
 
   describe "a manifest that is not JSON" do
     before do
       FileUtils.mkdir_p(paths.staging)
       File.write(File.join(paths.staging, "manifest.json"), "{")
-      sources.install
     end
 
-    it("starts a new one") { expect(installed_skills).to eq(%w[alpha beta gamma]) }
+    it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /manifest/) }
   end
 
   describe "previewing the unlinking under a dry run" do
@@ -220,7 +218,7 @@ RSpec.describe Agent::Sync::Sources, "#install" do
     it { expect(installed_skills).to be_empty }
   end
 
-  describe "-f" do
+  describe "--refetch" do
     before do
       sources.install
       FileUtils.touch(File.join(paths.staging, "up", "stale"))
@@ -240,10 +238,11 @@ RSpec.describe Agent::Sync::Sources, "#install" do
     it { expect(output).to include("alpha already exists and was not put there by agent-sync") }
     it { expect(File.symlink?(File.join(paths.skills, "alpha"))).to be(false) }
 
-    describe "when -f reclaims it" do
+    describe "when --refetch runs over it" do
       before { sources.install(force: true) }
 
-      it { expect(File.symlink?(File.join(paths.skills, "alpha"))).to be(true) }
+      it("still leaves it alone") { expect(File.symlink?(File.join(paths.skills, "alpha"))).to be(false) }
+      it { expect(File.directory?(File.join(paths.skills, "alpha"))).to be(true) }
     end
   end
 
@@ -262,6 +261,7 @@ RSpec.describe Agent::Sync::Sources, "#install" do
 
   describe "the gem's own skills" do
     before do
+      write_yaml(local_config, "sources" => [source, { "name" => "mine", "type" => "skills", "bundled" => true }])
       write_skill(File.join(paths.skills_source, "mine"))
       sources.install
     end
@@ -341,7 +341,13 @@ RSpec.describe Agent::Sync::Sources, "#install" do
     describe "when the file is not YAML" do
       before { File.write(local_config, "sources: [\n") }
 
-      it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, %r{\A~/\.local/share/agent-sync/configuration\.yml: }) }
+      it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, %r{\A~/\.config/agent-sync/profile/config/configuration\.yml: }) }
+    end
+
+    describe "when the file uses a YAML alias" do
+      before { File.write(local_config, "sources:\n- &1\n  name: up\n  type: skills\n  repo: r\n- *1\n") }
+
+      it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /[Aa]lias/) }
     end
 
     describe "when the top level is a list" do

@@ -30,12 +30,13 @@ RSpec.describe Agent::Sync::Sources, "#check" do
   end
   let(:err) { StringIO.new }
   let(:reporter) { Agent::Sync::Reporter.new(err:, color: false) }
-  let(:config_file) { File.join(paths.work, "configuration.yml") }
+  let(:config_file) { paths.config_file }
   let(:source) { { "name" => "up", "type" => "skills", "repo" => "git@example.com:x.git" } }
   let(:doc) { { "sources" => [source] } }
 
   before do
-    FileUtils.mkdir_p(paths.work)
+    FileUtils.mkdir_p(File.dirname(config_file))
+    File.write(paths.marker, YAML.dump(Agent::Sync::Sources::ConfigurationFile::MARKER))
     File.write(config_file, YAML.dump(doc))
   end
 
@@ -56,13 +57,13 @@ RSpec.describe Agent::Sync::Sources, "#check" do
 
   it "says it is valid" do
     sources.check
-    expect(err.string).to include("~/work/configuration.yml is valid")
+    expect(err.string).to include("~/.config/agent-sync/profile/config/configuration.yml is valid")
   end
 
   describe "when there is no configuration" do
     before { FileUtils.rm_f(config_file) }
 
-    it { expect { sources.check }.to raise_error(Agent::Sync::ConfigError, /no configuration to check/) }
+    it { expect { sources.check }.to raise_error(Agent::Sync::ConfigError, /no configuration at/) }
 
     it "seeds nothing, though there is an example to seed from" do
       expect { sources.check }.to raise_error(Agent::Sync::ConfigError)
@@ -89,6 +90,32 @@ RSpec.describe Agent::Sync::Sources, "#check" do
   # with the typo. Catching the typo while admitting the branch's own keys is
   # what `unevaluatedProperties` is for, and it is why the schema is 2020-12.
   {
+    "an absolute source" => [{ "path" => "/tmp" }, false],
+    "an escaping source" => [{ "path" => "a/../b" }, false],
+    "an escaping name" => [{ "name" => "../b" }, false],
+    "an escaping local source" => [{ "local" => "src/../b", "repo" => nil }, false],
+    "a local source" => [{ "local" => "src/skills", "repo" => nil }, true],
+    "a bundled source" => [{ "bundled" => true, "repo" => nil }, true],
+    "a bundled source that is false" => [{ "bundled" => false, "repo" => nil }, false],
+    "a bundled source of plugins" => [{ "bundled" => true, "repo" => nil, "type" => "plugins" }, false],
+    "a bundled source with a repo" => [{ "bundled" => true }, false],
+    "a bundled source with a path" => [{ "bundled" => true, "repo" => nil, "path" => "skills" }, false],
+    "a source both bundled and local" => [{ "bundled" => true, "local" => "src/skills", "repo" => nil }, false],
+    "a local source outside src/" => [{ "local" => "config", "repo" => nil }, false],
+    "an absolute local source" => [{ "local" => "/src/skills", "repo" => nil }, false],
+    "a local source of plugins" => [{ "local" => "src/plugins", "repo" => nil, "type" => "plugins" }, true],
+    "a local command source" => [{ "local" => "src/x", "repo" => nil, "type" => "command" }, false],
+    "a local source with install:" => [{ "local" => "src/skills", "repo" => nil, "install" => "true" }, false],
+    "a local source with adopt:" => [{ "local" => "src/skills", "repo" => nil, "adopt" => ["plugins"] }, false],
+    "a path with a backslash" => [{ "path" => "a\\b" }, false],
+    "a path with a control character" => [{ "path" => "a\tb" }, false],
+    "a path with a space" => [{ "path" => "my skills" }, true],
+    "a path that is only a dot" => [{ "path" => "." }, false],
+    "a name with a slash" => [{ "name" => "a/b" }, false],
+    "a name starting with a dot" => [{ "name" => ".hidden" }, false],
+    "the manifest's own name" => [{ "name" => "manifest.json" }, false],
+    "the manifest's own name, in capitals" => [{ "name" => "Manifest.JSON" }, false],
+    "a name with dots and dashes" => [{ "name" => "google-cloud.data_1" }, true],
     "a plain skills source" => [{}, true],
     "a misspelled include_skills" => [{ "include_skils" => "/x/" }, false],
     "both include_skills and exclude_skills, which apply in order" => [{ "include_skills" => "/a/", "exclude_skills" => "/b/" }, true],
@@ -123,7 +150,9 @@ RSpec.describe Agent::Sync::Sources, "#check" do
     {
       "a misspelled top-level key" => [{ "sorces" => [] }, false],
       "update: on a tool entry, which both of them read" => [{ "executables" => [{ "name" => "bt", "installer" => "curl x | sh", "update" => "bt update" }] }, true],
-      "a misspelled key on an agent" => [{ "agents" => [{ "name" => "claude", "instaler" => "curl x | sh" }] }, false]
+      "a misspelled key on an agent" => [{ "agents" => [{ "name" => "claude", "instaler" => "curl x | sh" }] }, false],
+      "two sources under one name" => [{ "sources" => Array.new(2) { { "name" => "up", "type" => "skills", "repo" => "r" } } }, false],
+      "a source that is not a mapping" => [{ "sources" => ["up"] }, false]
     }.each do |label, (document, acceptable)|
       describe "with #{label}" do
         let(:doc) { document }

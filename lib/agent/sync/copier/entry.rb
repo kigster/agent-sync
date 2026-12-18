@@ -35,7 +35,7 @@ module Agent
         # on its own: a skill, a command, a bundle.
         #
         # @return [Array<String>] absolute paths, sorted
-        def items = Dir.children(source).sort.map { File.join(source, it) }
+        def items = (Dir.children(source) - [".gitkeep"]).sort.map { File.join(source, it) }
 
         # @return [String] where it comes from, for the line that reports the copy
         def origin = source
