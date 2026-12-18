@@ -23,6 +23,12 @@ RSpec.describe Agent::Sync::Generator::Questionnaire do
 
   its(:questions) { is_expected.to eq(%w[bundled remote mine executables]) }
 
+  describe "an example with nothing to ask about" do
+    let(:example) { { "agents" => [], "executables" => [], "sources" => [] } }
+
+    it { expect(configuration.fetch("sources")).to eq([]) }
+  end
+
   describe "the curated flow" do
     it { expect(kept).to eq(%w[bundled remote mine]) }
     it { expect(configuration.fetch("executables")).to eq(example.fetch("executables")) }

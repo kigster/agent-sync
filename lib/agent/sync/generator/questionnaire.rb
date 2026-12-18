@@ -97,6 +97,8 @@ module Agent
         # @param yes [Boolean]
         # @return [Hash{String => Boolean}]
         def collect(flow, given, yes:)
+          return {} if questions.empty?
+
           engine = Inquirex::Engine.new(definition(flow))
           until engine.finished?
             step = engine.current_step
@@ -119,11 +121,17 @@ module Agent
         def definition(flow)
           keys = questions
           labels = keys.to_h { [it, label(it)] }
-          answer = flow != "minimal"
+          default_yes = flow != "minimal"
           Inquirex.define(id: "agent-sync-profile-#{flow}", version: "1.0.0") do
             start keys.first.to_sym
-            keys.each_cons(2) { |key, following| confirm(key.to_sym) { question labels.fetch(key); default answer; transition to: following.to_sym } }
-            confirm(keys.last.to_sym) { question labels.fetch(keys.last); default answer }
+            keys.each_with_index do |key, index|
+              following = keys[index + 1]
+              confirm(key.to_sym) do
+                question labels.fetch(key)
+                default default_yes
+                transition to: following.to_sym if following
+              end
+            end
           end
         end
 
