@@ -33,9 +33,10 @@ module Agent
           self.class.new(**to_h.merge(other.to_h) { |_key, mine, theirs| mine + theirs })
         end
 
-        # @return [Boolean] whether anything installed was left as it was,
-        #   which is what --overwrite would have replaced
-        def kept_anything? = (existing + conflicts).positive?
+        # @return [Boolean] whether anything that differs from its source was
+        #   left as it was, which is what --overwrite would have replaced; an
+        #   item already current is not
+        def kept_anything? = conflicts.positive?
 
         # @return [String] the one-line total printed at the end of a run
         def to_s

@@ -105,7 +105,8 @@ module Agent
         return unless summary.kept_anything? && !force
 
         reporter.say
-        reporter.say("  #{reporter.paint("Nothing already installed was replaced. Re-run with --overwrite to update.", 33)}")
+        reporter.say("  #{reporter.paint("Edited or hand-made items were left alone. Re-run with --overwrite to replace them; " \
+                                         "the old ones go to ~/.agents/.backups.", 33)}")
       end
     end
   end

@@ -157,7 +157,7 @@ RSpec.describe Agent::Sync::Copier do
 
       it { is_expected.to include("AGENTS.md already there, pass --overwrite to replace it") }
       it { is_expected.to include("context nothing new, 1 already there") }
-      it { is_expected.to include("Nothing already installed was replaced") }
+      it { is_expected.to include("Edited or hand-made items were left alone") }
     end
   end
 
@@ -253,6 +253,11 @@ RSpec.describe Agent::Sync::Copier do
     it "says AGENTS.md is current" do
       summary
       expect(output).to include("AGENTS.md already up to date")
+    end
+
+    it "suggests no --overwrite, which would change nothing" do
+      summary
+      expect(output).not_to include("--overwrite")
     end
   end
 
