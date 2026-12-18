@@ -235,6 +235,49 @@ RSpec.describe Agent::Sync::Sources, "#install from a profile" do
     it { expect { sources.install }.to raise_error(Agent::Sync::ConfigError, /manifest/) }
   end
 
+  # A checkouts key is what retire_checkouts hands to rm_rf, so a tampered
+  # one must stop the run before anything is removed.
+  ["../victim", "a/../..", ""].each do |key|
+    describe "a manifest recording the checkout #{key.inspect}" do
+      # Where an rm_rf of that key would land.
+      let(:keep) { File.join(File.expand_path(key, paths.staging), "keep") }
+
+      before do
+        sources.install
+        FileUtils.mkdir_p(File.dirname(keep))
+        File.write(keep, "mine\n")
+        File.write(manifest_file, JSON.generate(manifest.merge("checkouts" => manifest["checkouts"].merge(key => true))))
+      end
+
+      it { expect(attempt).to be_a(Agent::Sync::ConfigError).and have_attributes(message: /not a relative path/) }
+
+      it "removes nothing" do
+        attempt
+        expect(File.read(keep)).to eq("mine\n")
+      end
+    end
+  end
+
+  describe "a dropped checkout replaced by a link out of staging" do
+    let(:keep) { File.join(tmp, "victim", "keep") }
+
+    before do
+      sources.install
+      FileUtils.mkdir_p(File.dirname(keep))
+      File.write(keep, "mine\n")
+      FileUtils.rm_rf(File.join(paths.staging, "up"))
+      File.symlink(File.dirname(keep), File.join(paths.staging, "up"))
+      reconfigure("sources" => [mine])
+    end
+
+    it { expect(attempt).to be_a(Agent::Sync::ConfigError).and have_attributes(message: /symbolic link/) }
+
+    it "removes nothing through it" do
+      attempt
+      expect(File.read(keep)).to eq("mine\n")
+    end
+  end
+
   describe "a manifest that is JSON but not a manifest" do
     before do
       FileUtils.mkdir_p(paths.staging)
