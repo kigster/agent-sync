@@ -93,6 +93,18 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     end
   end
 
+  # Every refusal comes before any side effect, the schema copy included.
+  [["when the configuration is refused", ""], ["when the configuration is refused, without sources", "--no-sources"]].each do |label, run_flags|
+    describe label do
+      let(:flags) { run_flags }
+      let(:profile_config) { "sources:\n  - name: x\n" }
+      let(:schema_copy) { File.join(home, ".config", "agent-sync", "profile", "config", "configuration.schema.json") }
+
+      it { is_expected.not_to have_exit_status(0) }
+      it { expect(File).not_to exist(schema_copy) }
+    end
+  end
+
   describe "the profile's instructions and context" do
     let(:existing) do
       { ".config/agent-sync/profile/config/AGENTS.md" => "# Personal\n\n## Pets\n\ncats\n",

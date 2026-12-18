@@ -49,7 +49,6 @@ module Agent
           paths = paths(profile: options[:profile])
           sources = Sources.new(paths:, reporter:)
           sources.ready!
-          sources.sync_schema(dry_run:)
           ui.warn("#{sources.config_label} has uncommitted changes; installing the working copy") if sources.modified?
 
           if assemble?(options, selection)
@@ -58,6 +57,8 @@ module Agent
           else
             sources.check
           end
+          # Only once the configuration passed: a refused run writes nothing.
+          sources.sync_schema(dry_run:)
 
           copier = Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], selection:)
           copier.call
