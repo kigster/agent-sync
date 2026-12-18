@@ -24,15 +24,18 @@ module Agent
         # @return [void]
         # @raise [Error] when something cannot be read, a dangling link most often
         def copy(from, to)
-          scratch = File.join(File.dirname(to), ".#{File.basename(to)}.agent-sync-#{Process.pid}")
-          FileUtils.rm_rf(scratch)
           FileUtils.mkdir_p(File.dirname(to))
+          scratch = SafePath.scratch_beside(to)
           copy_resolved(from, scratch)
           FileUtils.rm_rf(to)
           File.rename(scratch, to)
+          scratch = nil
         rescue SystemCallError => e
-          FileUtils.rm_rf(scratch)
           raise Error, "could not copy #{from}: #{e.message}"
+        ensure
+          # Interrupt included: a scratch left here would sit in a folder
+          # linked into ~/.claude.
+          FileUtils.rm_rf(scratch) if scratch
         end
 
         # @param from [String]

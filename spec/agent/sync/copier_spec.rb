@@ -411,6 +411,17 @@ RSpec.describe Agent::Sync::Copier do
     end
   end
 
+  # A run killed mid-copy leaves its scratch folder behind, under a name
+  # with that run's pid; the next copy of the same item sweeps it away.
+  describe "a scratch copy an earlier run left behind" do
+    before do
+      write(paths.agents, "skills/.create-plan.agent-sync-1/SKILL.md", "half\n")
+      summary
+    end
+
+    it { expect(Dir.children(agents_file("skills"))).to eq(%w[create-plan]) }
+  end
+
   # A link where a folder goes may be the only way back to what it named:
   # --overwrite moves it aside rather than deleting it.
   describe "--overwrite where a link stands in for a folder" do

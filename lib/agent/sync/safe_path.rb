@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
+require "fileutils"
 require "json"
 
 module Agent
@@ -138,6 +139,21 @@ module Agent
         !children.include?(".git") && children.all? { plain_tree?(File.join(path, it)) }
       end
 
+      # A hidden name beside path for a copy or write to land under before it
+      # is renamed into place. Any scratch an earlier, killed run left for the
+      # same path is removed first: its pid is not this one, so nothing else
+      # would ever match it.
+      #
+      # @param path [String]
+      # @return [String]
+      def scratch_beside(path)
+        dir = File.dirname(path)
+        prefix = ".#{File.basename(path)}.agent-sync-"
+        stale = File.directory?(dir) ? Dir.children(dir).select { it.start_with?(prefix) } : []
+        FileUtils.rm_rf(stale.map { File.join(dir, it) })
+        File.join(dir, "#{prefix}#{Process.pid}")
+      end
+
       # Writes text beside path under a hidden name and renames it into place,
       # so a reader sees the old file or the new one, never a partial write.
       #
@@ -145,7 +161,7 @@ module Agent
       # @param text [String]
       # @return [void]
       def write_atomically(path, text)
-        scratch = File.join(File.dirname(path), ".#{File.basename(path)}.agent-sync-#{Process.pid}")
+        scratch = scratch_beside(path)
         File.write(scratch, text)
         File.rename(scratch, path)
         scratch = nil
