@@ -166,6 +166,33 @@ RSpec.describe Agent::Sync::Sources, "#install from a profile" do
     it { expect(output).to include("a folder that holds it").and include("nothing installed from it") }
   end
 
+  # A run stopped after it cloned a new source has still made that clone:
+  # the record says so, or the next run refuses the clone as somebody else's.
+  describe "a run interrupted after it fetched a new source" do
+    let(:second) { { "name" => "two", "type" => "skills", "repo" => upstream(%w[gamma], name: "two"), "path" => "skills" } }
+
+    before do
+      sources.install
+      reconfigure("sources" => [remote, second, mine])
+      allow(Agent::Sync::Sources::Pruner).to receive(:new).and_wrap_original do |original, **options|
+        original.call(**options).tap { allow(it).to receive(:prune).and_raise(Interrupt) }
+      end
+      begin
+        sources.install
+      rescue Interrupt
+        nil
+      end
+      allow(Agent::Sync::Sources::Pruner).to receive(:new).and_call_original
+    end
+
+    it("lets the next run finish") { expect(attempt).to be_nil }
+
+    it "installs the new source on the next run" do
+      attempt
+      expect(installed_skills).to eq(%w[alpha beta gamma notes])
+    end
+  end
+
   describe "a staging directory agent-sync did not make" do
     before do
       sources.install

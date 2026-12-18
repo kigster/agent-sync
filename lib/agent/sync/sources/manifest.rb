@@ -17,12 +17,19 @@ module Agent
         def self.load(file)
           SafePath.reject_link!(file)
           data = File.file?(file) ? JSON.parse(File.read(file)) : {}
-          raise ConfigError, "#{file} is not a manifest agent-sync wrote" unless well_formed?(data)
+          raise ConfigError, damaged(file) unless well_formed?(data)
 
           new(file, data)
         rescue JSON::ParserError
-          raise ConfigError, "#{file} is not a manifest agent-sync wrote"
+          raise ConfigError, damaged(file)
         end
+
+        # @param file [String]
+        # @return [String] the refusal, with the way out
+        def self.damaged(file)
+          "#{file} is not a manifest agent-sync wrote; to start over, move #{File.dirname(file)} aside and install again"
+        end
+        private_class_method :damaged
 
         # @param data [Object] the parsed file
         # @return [Boolean] an object whose three sections are each an object of strings or booleans
@@ -109,7 +116,7 @@ module Agent
         # @return [void]
         def save
           FileUtils.mkdir_p(File.dirname(file))
-          File.write(file, JSON.pretty_generate(data))
+          SafePath.write_atomically(file, JSON.pretty_generate(data))
         end
 
         private

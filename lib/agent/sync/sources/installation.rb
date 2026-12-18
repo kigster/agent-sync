@@ -38,6 +38,10 @@ module Agent
           reporter.say(reporter.paint("dry run — nothing will be written", 33)) if dry_run
           manifest = Manifest.load(manifest_file)
           preflight!(manifest)
+          # From here on, what this run makes is recorded even if the run
+          # stops: a clone it made and did not record would read, next time,
+          # as somebody else's.
+          placing = !dry_run
           tools
           reporter.say
 
@@ -49,9 +53,10 @@ module Agent
 
           Pruner.new(linker:, reporter:, labels:, plugins: paths.plugins, dry_run:).prune(previous, reconciled)
           retire_checkouts(manifest)
-          manifest.save unless dry_run
           reporter.say
           reporter.say("#{bold("Done.")} `list` shows what is installed from where.")
+        ensure
+          manifest.save if placing
         end
 
         private
