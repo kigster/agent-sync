@@ -268,8 +268,9 @@ module Agent
         # @param target [String]
         # @return [void]
         def save_edits(entry, target)
-          return if File.symlink?(target) || !File.file?(target)
-          return set_aside_file(entry, target) if entry.directory?
+          return set_aside_file(entry, target, "a link") if File.symlink?(target)
+          return unless File.file?(target)
+          return set_aside_file(entry, target, "a file") if entry.directory?
           return if File.read(target) == entry.text || provenance.unchanged?(entry.label, target)
 
           saved = BackupName.free(target)
@@ -277,14 +278,17 @@ module Agent
           reporter.warn("#{entry.label} held edits, saved as #{File.basename(saved)}")
         end
 
-        # A file where a folder belongs is somebody's, and --overwrite asks
-        # for the folder, not for the file to vanish.
+        # A file where a folder belongs, or a link where anything does, is
+        # somebody's, and --overwrite asks for the shipped copy, not for what
+        # was there to vanish. A link is moved as a link, so what it named
+        # stays where it is and the link can be put back.
         #
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @param target [String]
+        # @param kind [String] what stood there, for the report
         # @return [void]
-        def set_aside_file(entry, target)
-          reporter.warn("#{entry.label} was a file, saved as #{set_aside(entry.label, target)}")
+        def set_aside_file(entry, target, kind)
+          reporter.warn("#{entry.label} was #{kind}, saved as #{set_aside(entry.label, target)}")
         end
 
         # The profile replacing a generic section is what it is for, but a

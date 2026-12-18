@@ -411,6 +411,24 @@ RSpec.describe Agent::Sync::Copier do
     end
   end
 
+  # A link where a folder goes may be the only way back to what it named:
+  # --overwrite moves it aside rather than deleting it.
+  describe "--overwrite where a link stands in for a folder" do
+    let(:force) { true }
+    let(:elsewhere) { File.join(tmp, "elsewhere") }
+
+    before do
+      write(elsewhere, "mine.md", "mine\n")
+      FileUtils.mkdir_p(paths.agents)
+      File.symlink(elsewhere, agents_file("context"))
+      summary
+    end
+
+    it { expect(File).not_to be_symlink(agents_file("context")) }
+    it("saves the link") { expect(File.readlink(agents_file(".backups/context/context.backup.on.#{Date.today.iso8601}"))).to eq(elsewhere) }
+    it("leaves what it named") { expect(File.read(File.join(elsewhere, "mine.md"))).to eq("mine\n") }
+  end
+
   describe "a skill whose source holds a .git directory" do
     before do
       write(sources, "create-plan/.git/HEAD", "ref: refs/heads/main\n")
