@@ -21,7 +21,7 @@ It belongs to a set of three gems:
 > **Breaking changes between 3.1.0 → 4.0.0**
 >
 > - Every command reads a personal profile at `${XDG_CONFIG_HOME:-~/.config}/agent-sync/profile` (or `--profile DIR`). Without one, `install` stops before it changes anything and points you at `agent-sync generate`.
-> - The old configuration locations (`~/.local/config/openlanes-configuration.yml`, `~/.openlanes-configuration.yml`, `~/.local/share/agent-sync/configuration.yml`) are no longer read. When only one of those exists, `install` stops and prints the steps to move it into a profile. It never moves or edits the old file. `-y` does not skip this.
+> - The old configuration locations (`~/.local/config/openlanes-configuration.yml`, `~/.openlanes-configuration.yml`, `~/.local/share/agent-sync/configuration.yml`) are no longer read. When only one of those exists, `install` stops and prints the steps to move it into a profile. It never moves or edits the old file.
 > - `agent-sync config install` is gone; `agent-sync generate` creates a profile instead.
 > - The gem no longer ships anybody's personal instructions or context. `~/.agents/AGENTS.md` is the gem's generic text followed by the profile's `config/AGENTS.md`, and `~/.agents/context` comes from the profile's `context/`.
 > - An existing `~/.agents/AGENTS.md` from 3.x is reported and left alone. `install --overwrite` saves it aside with a dated name and installs the composed file; from then on `install` keeps it up to date with the profile.

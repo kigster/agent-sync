@@ -69,6 +69,15 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     it("runs its installer") { expect(File).to exist(marker) }
   end
 
+  # install asks nothing, so it takes no -y: a flag that did nothing read as
+  # a way past the profile checks.
+  describe "with -y" do
+    let(:flags) { "--no-sources -y" }
+
+    it { is_expected.not_to have_exit_status(0) }
+    it { expect(File).not_to exist(agents) }
+  end
+
   describe "the profile's instructions and context" do
     let(:existing) do
       { ".config/agent-sync/profile/config/AGENTS.md" => "# Personal\n\n## Pets\n\ncats\n",
@@ -81,8 +90,8 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
   end
 
   # Nothing may happen before the profile is known good: not an installer,
-  # not a directory, not a link. -y skips prompts; it never skips this.
-  [["no profile", "-y"], ["no profile, under a dry run", "--dry-run -y"], ["no profile, without sources", "--no-sources -y"]].each do |label, run_flags|
+  # not a directory, not a link.
+  [["no profile", ""], ["no profile, under a dry run", "--dry-run"], ["no profile, without sources", "--no-sources"]].each do |label, run_flags|
     describe "with #{label}" do
       let(:profile_config) { nil }
       let(:flags) { run_flags }
@@ -100,7 +109,7 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     let(:profile_config) { nil }
     let(:legacy) { File.join(home, ".local", "config", "openlanes-configuration.yml") }
     let(:existing) { { ".local/config/openlanes-configuration.yml" => "sources: []\n" } }
-    let(:flags) { "-y" }
+    let(:flags) { "" }
 
     it { is_expected.to have_exit_status(78) }
     it { is_expected.to have_output(/only a configuration from an older version/) }

@@ -25,8 +25,6 @@ module Agent
                          desc: "Fetch every source again; each checkout is replaced only once its new one is complete"
         option :sources, type: :boolean, default: true, desc: "Assemble skills and plugins first (--no-sources copies what is there)"
         option :setup, type: :boolean, default: true, desc: "Link ~/.agents into ~/.claude afterwards"
-        option :yes, type: :boolean, default: false, aliases: ["-y"],
-                     desc: "Skip every prompt (install asks none); it never bypasses a missing or legacy profile"
         option :executables, type: :boolean, default: true,
                              desc: "Run agent, executable and command installers (claude, npx, curl)"
         # No default on the three selectors: absent (nil) means "no say", which

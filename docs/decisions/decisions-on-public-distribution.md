@@ -50,7 +50,7 @@ flowchart TD
 - The profile's configuration decides everything installed, including the gem's bundled skills, the profile's private ones, and every executable.
 - Sources are bundled (the gem's skills), remote (git or a command) or local (a path under the profile's `src/`). All of them install as before: real files in `~/.agents`, then links into `~/.claude` and every agent's instructions file.
 - The installed `~/.agents/AGENTS.md` is the generic instructions plus the profile's additions. A profile section whose heading matches a generic one replaces it, with a warning.
-- A legacy-only setup is refused even with `-y`. There is no automatic migration and no fallback, and the legacy files are left as they are.
+- A legacy-only setup is refused. There is no automatic migration and no fallback, and the legacy files are left as they are.
 - Every refusal happens before any side effect.
 - The existing copy, link, backup and conflict rules stay as they are, with one exception: an `AGENTS.md` still exactly as an earlier `install` wrote it is updated when the profile's half changes.
 
