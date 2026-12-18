@@ -92,6 +92,7 @@ agent-sync generate --flow custom         # asks about each source and the execu
 agent-sync generate --flow minimal        # nothing selected; add what you want later
 agent-sync generate --answers answers.yml # answers from a file, or a whole configuration to use as it is
 agent-sync generate --directory ~/src/me  # somewhere else; pass --profile ~/src/me to every command after
+agent-sync generate -y                    # take each default instead of asking, for a run with no terminal
 agent-sync generate -n                    # ask and check everything, write nothing
 ```
 
@@ -123,7 +124,7 @@ agent-sync executables update bt -n   # what bt's update: line would run
 
 ```bash
 agent-sync install                  # copy what is new, update what agent-sync copied and nobody edited
-agent-sync install --overwrite      # also replace edited copies, saved under ~/.agents/.backups first
+agent-sync install --overwrite      # also replace edited copies, saved under ~/.agents/.backups first (AGENTS.md beside itself)
 agent-sync install --refetch        # fetch every source again, swapping each in only when its fetch succeeds
 agent-sync install --no-sources     # skip assembling; copy what is already assembled
 agent-sync install --no-setup       # copy into ~/.agents, but do not link into ~/.claude
@@ -170,7 +171,7 @@ sources:
 
 1. **Installs** every missing entry under `agents:` and `executables:`.
 1. **Assembles** every source into `~/.local/share/agent-sync`: clones or pulls it into `.sources/<name>` (or runs its command there), then builds `skills/` and `plugins/`. A `bundled` or `local` source is read in place, from the gem or the profile. A fetch runs in a scratch directory and replaces the previous checkout only once it succeeds.
-1. **Copies** that into `~/.agents`, with `AGENTS.md` (the gem's generic text, then the profile's), the profile's context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. Each item goes in on its own: one agent-sync copied and nobody edited since is brought up to date with its source, and so is an `AGENTS.md` still exactly as an earlier `install` wrote it. Anything else, a skill you made by hand or a copy you edited, is left alone and reported; `--overwrite` saves it under `~/.agents/.backups/` and installs the source's copy.
+1. **Copies** that into `~/.agents`, with `AGENTS.md` (the gem's generic text, then the profile's), the profile's context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. Each item goes in on its own: one agent-sync copied and nobody edited since is brought up to date with its source, and so is an `AGENTS.md` still exactly as an earlier `install` wrote it. Anything else, a skill you made by hand or a copy you edited, is left alone and reported; `--overwrite` saves it under `~/.agents/.backups/` and installs the source's copy. An edited `AGENTS.md` is the exception: it is saved beside itself, as `AGENTS.md.backup.on.<date>`.
 1. **Links** every agent's global instructions file to `~/.agents/AGENTS.md` (see [Instructions](#instructions)), and `~/.agents` into `~/.claude`: every folder is linked whole, or item by item when `~/.claude` already has a real folder of that name. A real file or directory in `~/.claude` is never replaced; it is reported as a conflict and skipped.
 
 Tightening a filter or removing a source takes skills back as well as adding them: the next run removes what it installed before and no longer installs, from the work directory and from `~/.agents`, and the link step sweeps the dangling links out of `~/.claude/skills`. A copy you edited in `~/.agents` after agent-sync made it is reported and left alone, and so is anything agent-sync did not put there.

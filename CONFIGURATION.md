@@ -50,7 +50,7 @@ flowchart LR
 1. Clones or updates every source into `~/.local/share/agent-sync/.sources/<name>`, or runs its command there, and builds `skills/` and `plugins/` beside it. A `bundled` or `local` source is read in place.
 1. Copies the result into `~/.agents` as real files, with `AGENTS.md` (the gem's generic text, then the profile's `config/AGENTS.md`) at `~/.agents/AGENTS.md` and the profile's `context/` at `~/.agents/context`, then links `~/.agents` into `~/.claude` and every agent's instructions file (`~/AGENTS.md`, `~/.claude/CLAUDE.md`, Codex, Amp, opencode) to that `AGENTS.md`.
 
-`agent-sync install --no-executables` skips step 1 and every source command. `--skills`, `--plugins` and `--agents-md` narrow a run to those parts, and `--no-skills` and the like leave a part out; `install --agents-md` alone reads no configuration: it needs only the copy and the links. The README's "Choosing what to install" has the table. `agent-sync refresh` pulls every source and relinks without running any installer. `agent-sync install --refetch` fetches every source again, each into a scratch directory that replaces the old checkout only when the fetch succeeds, which is the answer to "these skills went stale and I cannot tell where they came from."
+`agent-sync install --no-executables` skips step 1 and every source command. `--skills`, `--plugins` and `--agents-md` narrow a run to those parts, and `--no-skills` and the like leave a part out; `install --agents-md` alone fetches no source and runs no installer, but still needs a valid profile. The README's "Choosing what to install" has the table. `agent-sync refresh` pulls every source and relinks without running any installer. `agent-sync install --refetch` fetches every source again, each into a scratch directory that replaces the old checkout only when the fetch succeeds, which is the answer to "these skills went stale and I cannot tell where they came from."
 
 ## Top-level keys
 
@@ -124,7 +124,7 @@ The skills that ship inside the gem, read from where the gem is installed. Leave
   local: src/plugins
 ```
 
-Skills and plugin bundles you keep in the profile itself, under `src/`. `type` is `skills`, `plugin` or `plugins`, and the directory is read in place, so an edit there reaches the next `install` without a commit. A local skill with the same name as one from another source wins, and `install` says so. A link inside the directory that leads out of it is refused.
+Skills and plugin bundles you keep in the profile itself. The path must be under `src/`; anything else is refused. `type` is `skills`, `plugin` or `plugins`, and the directory is read in place, so an edit there reaches the next `install` without a commit. A local skill with the same name as one from another source wins, and `install` says so. A link inside the directory that leads out of it is refused.
 
 ### Repository sources: `skills`, `plugin`, `plugins`
 

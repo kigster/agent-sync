@@ -6,8 +6,9 @@ require "json"
 module Agent
   module Sync
     class Copier
-      # What the copy step put into ~/.agents/skills and ~/.agents/plugins, and
-      # what each looked like when it did. The record lives in ~/.agents beside
+      # What the copy step put into ~/.agents (AGENTS.md and each item of
+      # skills, plugins, context and bin), and what each looked like when it
+      # did. The record lives in ~/.agents beside
       # what it describes.
       #
       # It is what lets a profile take a skill away. The sources build prunes

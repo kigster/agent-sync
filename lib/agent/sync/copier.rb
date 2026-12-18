@@ -14,10 +14,11 @@ module Agent
     # longer shows up in ~/.claude until this runs again, because an installed
     # tree that keeps working when its source moves is worth a copy step.
     #
-    # A folder already in ~/.agents is compared item by item: a skill, command
-    # or bundle not there yet is copied in, one that is there is left alone and
-    # only counted. So a new skill arrives without --overwrite, and an edited
-    # one still needs it.
+    # A folder already in ~/.agents is compared item by item: an item not there
+    # yet is copied in, one agent-sync copied and nobody edited follows its
+    # source, and anything else is left alone and reported. So a new or
+    # updated skill arrives without --overwrite, and an edited one still needs
+    # it, which saves the edit under ~/.agents/.backups first.
     #
     # @example
     #   Agent::Sync::Copier.new(paths: Agent::Sync::Paths.default, reporter: Agent::Sync::Reporter.new).call
