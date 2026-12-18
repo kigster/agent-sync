@@ -18,17 +18,17 @@
 - One executable, `exe/agent-sync`, plus `exe/nsync` as its full alias.
 - A human runs these commands to create and manage the local agentic environment. Coding agents never run the gem afterwards.
 - Every command that sets up the agentic environment is a subcommand of it:
-  - `install`: assemble skills and plugins from the configuration (`Sources`), copy them into `~/.agents` with every link resolved (`Copier`), then link `~/.agents` into `~/.claude` and every agent's instructions file to `~/.agents/AGENTS.md` (`Linker`).
-  - `refresh`: `git pull` every source, copy the changed skills and plugins over the ones in `~/.agents`, and relink. Runs no agent, executable, command or gem installers.
+  - `generate`: create a personal profile, the private git repository whose `config/configuration.yml` every other command reads. See [decisions-on-public-distribution.md](decisions-on-public-distribution.md).
+  - `install`: assemble skills and plugins from the profile's configuration (`Sources`), copy them into `~/.agents` with every link resolved (`Copier`), then link `~/.agents` into `~/.claude` and every agent's instructions file to `~/.agents/AGENTS.md` (`Linker`).
+  - `refresh`: `git pull` every source, copy the changed skills and plugins over the ones in `~/.agents`, and relink. Runs no agent, executable or command installers.
   - `list`: every configured source, how it is narrowed, and what it installed. Reads only.
   - `agents [list|install|update] [NAME...]` and `executables …`: report the entries of that block (the default), install what is missing (`--reinstall` reruns an installer for one already here), or run each `update:` line.
   - `examples`: print `configuration.example.yml`.
-  - `config install`: copy `configuration.example.yml` to `~/.local/config/openlanes-configuration.yml`, and `configuration.schema.json` beside it on every run, so the file's `$schema=./configuration.schema.json` line resolves. `--overwrite` backs the old configuration up to a temp directory first.
-  - `config edit`: open that file in `$EDITOR`, then validate it.
-  - `config validate [FILE]`: check that file against `configuration.schema.json`.
-- Flags name their action: `--overwrite` (replace what is in `~/.agents`, repoint links aimed elsewhere) and `--refetch` (re-clone every source) replace the old `--force`. `-n` / `--dry-run` everywhere that writes.
-- `install --no-gems` skips `gem install openlanes agent-lock`, which the link step otherwise runs.
-- `install --[no-]skills`, `--[no-]plugins`, `--[no-]agents-md` are three-state, through one `Selection`: none installs everything; `--x` (combinable) only those parts and only the steps they need; `--no-x` everything except x; `--x` with `--no-y` is a usage error, exit 2. The options have no default, so absent differs from `--no-x`. Everything no selector names (context, bin, the source fetch, executables, gems) is the core, in every run but a `--x` one. `--agents-md` alone fetches no source and installs nothing else.
+  - `config edit`: open the profile's configuration in `$EDITOR`, then validate it.
+  - `config validate [FILE]`: check that file (default: the profile's) against `configuration.schema.json` and the installer's own checks.
+- Flags name their action: `--overwrite` (replace what is in `~/.agents`, repoint links aimed elsewhere) and `--refetch` (fetch every source again, atomically) replace the old `--force`. `-n` / `--dry-run` everywhere that writes.
+- `install` installs no executable on its own: `openlanes` and `agent-lock` are ordinary `executables:` entries in the profile.
+- `install --[no-]skills`, `--[no-]plugins`, `--[no-]agents-md` are three-state, through one `Selection`: none installs everything; `--x` (combinable) only those parts and only the steps they need; `--no-x` everything except x; `--x` with `--no-y` is a usage error, exit 2. The options have no default, so absent differs from `--no-x`. Everything no selector names (context, bin, the source fetch, executables) is the core, in every run but a `--x` one. `--agents-md` alone fetches no source and installs nothing else.
 - Nothing in `lib/` calls `exit`. Errors carry their exit code and the Launcher maps them: 2 mixed selectors, 64 usage, 65 `~/.agents` is a symlink, 66 nothing to link, 70 skills not built, 78 configuration, 130 interrupted.
 - The link step skips only `config/` in `~/.agents`: it holds only the compat link to `AGENTS.md`, which Claude already reads as `CLAUDE.md`.
 
