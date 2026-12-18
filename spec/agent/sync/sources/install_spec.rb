@@ -163,6 +163,19 @@ RSpec.describe Agent::Sync::Sources, "#install" do
     it { expect(File.directory?(File.join(paths.skills, "alpha"))).to be(true) }
   end
 
+  # Gone already is not "changed": there is nothing to leave alone.
+  describe "a leftover somebody already removed" do
+    before do
+      sources.install
+      FileUtils.rm_f(File.join(paths.skills, "alpha"))
+      write_yaml(local_config, "sources" => [source.merge("exclude_skills" => "/alpha/")])
+      sources.install
+    end
+
+    it { expect(output).not_to include("has changed") }
+    it { expect(output).to include("skills/alpha: already gone") }
+  end
+
   describe "a manifest entry whose directory is gone" do
     let(:manifest_file) { File.join(paths.staging, "manifest.json") }
     let(:ghost) { File.join(tmp, "gone", "ghost") }

@@ -65,7 +65,9 @@ module Agent
         # @return [void]
         def drop(dest, owner)
           short = labels.short(dest)
-          if !linker.manifest.unchanged?(dest)
+          if !File.exist?(dest) && !File.symlink?(dest)
+            reporter.note("#{short}: already gone")
+          elsif !linker.manifest.unchanged?(dest)
             reporter.warn("#{short} is no longer installed by #{owner} but has changed, left alone")
           elsif File.symlink?(dest)
             reporter.note("#{short}: dropped by #{owner}")
@@ -78,7 +80,7 @@ module Agent
             reporter.note("#{short}: dropped by #{owner}")
             FileUtils.rm_rf(dest) unless dry_run
           elsif File.exist?(dest)
-            reporter.warn("#{short} is no longer installed by #{owner} but is not a symlink — left alone")
+            reporter.warn("#{short} is no longer installed by #{owner} but is not a symlink; left alone")
           end
           linker.manifest.forget(dest) unless dry_run
         end
