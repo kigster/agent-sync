@@ -16,7 +16,7 @@ This file guides coding agents (Claude Code, Codex, Pi and others) working in th
 
 The `agent-sync` gem. Its one executable, `agent-sync` (also `nsync`), builds a machine's agentic environment from a personal profile (a private git repository at `${XDG_CONFIG_HOME:-~/.config}/agent-sync/profile`): it installs the coding agents and executables the file lists, assembles skills and plugins from the sources it names, copies them, the composed `AGENTS.md` and the profile's context into `~/.agents` as real files, then links `~/.agents` into `~/.claude`, and every agent's global instructions file (`~/AGENTS.md`, `~/.claude/CLAUDE.md`, Codex, Amp, opencode, `~/.config/agents`) to `~/.agents/AGENTS.md`.
 
-A human runs it; coding agents never do. It never replaces a real file or directory: conflicts are reported and skipped. Links are relative, so the tree survives a different `$HOME`.
+A human runs it; coding agents never do. It never replaces a file or directory it did not copy, or one edited since, unless `--overwrite` asks, and then it saves the old one under `~/.agents/.backups` first. Conflicts are reported and skipped. Links are relative, so the tree survives a different `$HOME`.
 
 The openlanes workflow (`.plans/`, the specialist agents) is a separate gem, [openlanes](https://github.com/kigster/openlanes), and is not developed here.
 

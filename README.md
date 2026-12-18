@@ -2,7 +2,7 @@
 
 [![Ruby](https://github.com/kigster/agent-sync/actions/workflows/main.yml/badge.svg)](https://github.com/kigster/agent-sync/actions/workflows/main.yml) ![Coverage](docs/badges/coverage_badge.svg)
 
-`agent-sync` builds and maintains the agentic environment on a development machine from your personal profile: a private git repository holding one configuration file, your own instructions and context, and any skills and plugins you write yourself. From it, agent-sync installs the coding agents (Claude, Codex, Pi, Grok, Cursor and others), the executables they rely on, and the skills and plugins they load, from any number of git repositories. Clone the profile on every machine you work on, run `install`, and they all end up with the same `~/.agents` and `~/.claude`.
+`agent-sync` builds and maintains the agentic environment on a development machine from your personal profile: a private git repository holding one configuration file, your own instructions and context, and any skills and plugins you write yourself. From it, agent-sync installs the coding agents (Claude, Codex, Pi, Grok, Cursor and others), the executables they rely on, and the skills and plugins they load, from any number of git repositories. Clone the profile on every machine you work on and run `install`: each machine gets the same agents, skills, plugins, instructions and context, and anything you added to `~/.agents` by hand stays where it is.
 
 It is for the person who sets up the machine. Coding agents never run it; they read what it installed.
 
@@ -15,6 +15,7 @@ It belongs to a set of three gems:
 ## Latest Release: Backwards Compatibility
 
 > [!WARNING]
+>
 > <details>
 > <summary><h4>Breaking changes between 3.1.0 → 4.0.0</h4></summary>
 >
@@ -28,6 +29,8 @@ It belongs to a set of three gems:
 > - The gem's own skills install only when the profile lists a source with `bundled: true`.
 > - `install` no longer runs `gem install openlanes agent-lock`, and `--no-gems` is gone. List them under `executables:` in the profile to keep them.
 > - `--refetch` fetches each source again into a scratch directory and swaps it in only when the fetch succeeds. It no longer deletes `.sources` first, and it no longer takes over a directory in `skills/` or `plugins/` that agent-sync did not make.
+> - `~/.agents/skills`, `plugins` and `context` are updated item by item. An item agent-sync copied and nobody edited follows its source, and `install` deletes it when the profile drops its source or filters the skill out. An item it did not copy, or one edited since, is left alone; `--overwrite` saves it under `~/.agents/.backups/` first, and `refresh` never replaces it.
+> - `install -y` is gone; `install` asks nothing.
 > - A `manifest.json` that is not one agent-sync wrote now stops the run instead of being replaced.
 > - Source names must match `[A-Za-z0-9_][A-Za-z0-9._-]*`, and `path:` must be relative, without `.` or `..` parts.
 >
@@ -54,7 +57,7 @@ agent-sync install
 `nsync` is the same executable as `agent-sync`.
 
 > [!WARNING]
-> `install` runs the installers your configuration lists, often `curl … | sh`. Read the file before you run it. agent-sync never replaces a real file or directory, but the installers may.
+> `install` runs the installers your configuration lists, often `curl … | sh`. Read the file before you run it. agent-sync never deletes anything it did not copy without saving it first, but the installers may.
 
 ## Commands
 
@@ -120,8 +123,8 @@ agent-sync executables update bt -n   # what bt's update: line would run
 ### `install` flags
 
 ```bash
-agent-sync install                  # copy what is missing, never overwrite
-agent-sync install --overwrite      # replace what is in ~/.agents, repoint links that aim elsewhere
+agent-sync install                  # copy what is new, update what agent-sync copied and nobody edited
+agent-sync install --overwrite      # also replace edited copies, saved under ~/.agents/.backups first
 agent-sync install --refetch        # fetch every source again, swapping each in only when its fetch succeeds
 agent-sync install --no-sources     # skip assembling; copy what is already assembled
 agent-sync install --no-setup       # copy into ~/.agents, but do not link into ~/.claude
@@ -168,7 +171,7 @@ sources:
 
 1. **Installs** every missing entry under `agents:` and `executables:`.
 1. **Assembles** every source into `~/.local/share/agent-sync`: clones or pulls it into `.sources/<name>` (or runs its command there), then builds `skills/` and `plugins/`. A `bundled` or `local` source is read in place, from the gem or the profile. A fetch runs in a scratch directory and replaces the previous checkout only once it succeeds.
-1. **Copies** that into `~/.agents`, with `AGENTS.md` (the gem's generic text, then the profile's), the profile's context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. What is already there is left alone unless you pass `--overwrite`; the exception is an `AGENTS.md` still exactly as an earlier `install` wrote it, which is brought up to date when the profile's half changes.
+1. **Copies** that into `~/.agents`, with `AGENTS.md` (the gem's generic text, then the profile's), the profile's context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. Each item goes in on its own: one agent-sync copied and nobody edited since is brought up to date with its source, and so is an `AGENTS.md` still exactly as an earlier `install` wrote it. Anything else, a skill you made by hand or a copy you edited, is left alone and reported; `--overwrite` saves it under `~/.agents/.backups/` and installs the source's copy.
 1. **Links** every agent's global instructions file to `~/.agents/AGENTS.md` (see [Instructions](#instructions)), and `~/.agents` into `~/.claude`: every folder is linked whole, or item by item when `~/.claude` already has a real folder of that name. A real file or directory in `~/.claude` is never replaced; it is reported as a conflict and skipped.
 
 Tightening a filter or removing a source takes skills back as well as adding them: the next run removes what it installed before and no longer installs, from the work directory and from `~/.agents`, and the link step sweeps the dangling links out of `~/.claude/skills`. A copy you edited in `~/.agents` after agent-sync made it is reported and left alone, and so is anything agent-sync did not put there.

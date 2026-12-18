@@ -94,5 +94,5 @@ flowchart TD
 Three stacked pull requests:
 
 1. Gem skeleton: gemspec, `Agent::Sync` namespace, RuboCop on the skill template, specs green.
-1. The `agent-sync` / `nsync` CLI: `install`, `refresh`, `list`, `agents`, `executables`, `examples`, `config install|edit|validate`, Launcher, Aruba, the move of installable content into `resources/`, and the Ruby port of `bin/install` and `bin/setup`.
+1. The `agent-sync` / `nsync` CLI: `install`, `refresh`, `list`, `agents`, `executables`, `examples`, `generate`, `config edit|validate`, Launcher, Aruba, the move of installable content into `resources/`, and the Ruby port of `bin/install` and `bin/setup`.
 1. Vendoring: `rake vendor:archive`, `vendor/deps.zstd`, the unpack-on-run check and the Bundler load.

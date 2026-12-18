@@ -3,7 +3,7 @@
 One YAML file in your personal profile decides what `agent-sync install` puts on this machine: which coding agents, which other executables, and which skills and plugins, from where. This document covers every key.
 
 > [!WARNING]
-> `install` runs the commands this file names: vendor installers (often `curl … | sh`), `npx`, `git clone`. Read every line before you run it, and back up `~/.claude` and `~/.agents` if you are unsure. agent-sync never replaces a real file or directory, but the installers you list may.
+> `install` runs the commands this file names: vendor installers (often `curl … | sh`), `npx`, `git clone`. Read every line before you run it, and back up `~/.claude` and `~/.agents` if you are unsure. agent-sync never deletes anything it did not copy without saving it first, but the installers you list may.
 
 ## Where the file lives
 
