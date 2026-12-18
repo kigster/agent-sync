@@ -368,6 +368,18 @@ RSpec.describe Agent::Sync::Copier do
     it("keeps hand-made context") { expect(File.read(agents_file("context/mine.md"))).to eq("mine\n") }
   end
 
+  describe "--overwrite where a file stands in for a folder" do
+    let(:force) { true }
+
+    before do
+      write(paths.agents, "context", "a file, not a folder\n")
+      summary
+    end
+
+    it { expect(File).to be_directory(agents_file("context")) }
+    it("saves the file first") { expect(File.read(agents_file(".backups/context/context.backup.on.#{Date.today.iso8601}"))).to eq("a file, not a folder\n") }
+  end
+
   describe "a skill whose source holds a .git directory" do
     before do
       write(sources, "create-plan/.git/HEAD", "ref: refs/heads/main\n")
