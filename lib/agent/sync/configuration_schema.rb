@@ -71,8 +71,13 @@ module Agent
       # @return [String]
       attr_reader :schema_path
 
+      # The schema's patterns are ECMA-262, the dialect editors read them in,
+      # where `^` and `$` anchor the whole string. Ruby's own `^` and `$`
+      # anchor lines, so "../x\nok" would pass a path pattern here and fail
+      # in every editor and in the installer's own checks.
+      #
       # @return [JSONSchemer::Schema]
-      def schemer = @schemer ||= JSONSchemer.schema(JSON.parse(File.read(schema_path)))
+      def schemer = @schemer ||= JSONSchemer.schema(JSON.parse(File.read(schema_path)), regexp_resolver: "ecma")
     end
   end
 end

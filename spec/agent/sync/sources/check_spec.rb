@@ -22,7 +22,7 @@ RSpec.describe Agent::Sync::Sources, "#check" do
 
   let(:resources) { File.expand_path("../../../../resources", __dir__) }
   let(:schema_document) { JSON.parse(File.read(File.join(resources, "configuration.schema.json"))) }
-  let(:schema) { JSONSchemer.schema(schema_document) }
+  let(:schema) { Agent::Sync::ConfigurationSchema.new(File.join(resources, "configuration.schema.json")) }
   let(:tmp) { Dir.mktmpdir("schema-agreement") }
   let(:paths) do
     Agent::Sync::Paths.new(resources:, work: File.join(tmp, "work"), agents: File.join(tmp, ".agents"),
@@ -43,7 +43,7 @@ RSpec.describe Agent::Sync::Sources, "#check" do
   after { FileUtils.rm_rf(tmp) }
 
   # @return [Boolean] whether the schema accepts the document
-  def schema_accepts? = schema.validate(doc).none?
+  def schema_accepts? = schema.violations(doc).none?
 
   # @return [Boolean] whether the installer accepts the document
   def installer_accepts?
@@ -80,7 +80,7 @@ RSpec.describe Agent::Sync::Sources, "#check" do
   describe "the committed example, which is the file everyone starts from" do
     let(:doc) { YAML.safe_load_file(paths.example_config) }
 
-    it { expect(schema.validate(doc).map { "#{it["data_pointer"]} #{it["type"]}" }).to be_empty }
+    it { expect(schema.violations(doc)).to be_empty }
   end
 
   it("declares the 2020-12 dialect, whose unevaluatedProperties this leans on") { expect(schema_document["$schema"]).to eq("https://json-schema.org/draft/2020-12/schema") }
@@ -116,6 +116,9 @@ RSpec.describe Agent::Sync::Sources, "#check" do
     "the manifest's own name" => [{ "name" => "manifest.json" }, false],
     "the manifest's own name, in capitals" => [{ "name" => "Manifest.JSON" }, false],
     "a name with dots and dashes" => [{ "name" => "google-cloud.data_1" }, true],
+    "a name with a newline in it" => [{ "name" => "up\nok" }, false],
+    "an escaping path hidden behind a newline" => [{ "path" => "../x\nok" }, false],
+    "an escaping local source hidden behind a newline" => [{ "local" => "src/../x\nsrc/ok", "repo" => nil }, false],
     "a plain skills source" => [{}, true],
     "a misspelled include_skills" => [{ "include_skils" => "/x/" }, false],
     "both include_skills and exclude_skills, which apply in order" => [{ "include_skills" => "/a/", "exclude_skills" => "/b/" }, true],
