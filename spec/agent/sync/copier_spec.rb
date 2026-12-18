@@ -700,7 +700,7 @@ RSpec.describe Agent::Sync::Copier do
 
     it "notes it as not shipped" do
       summary
-      expect(output).to include("context not in the gem's resources")
+      expect(output).to include("context nothing to install")
     end
   end
 

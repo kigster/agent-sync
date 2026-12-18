@@ -117,13 +117,14 @@ module Agent
           end
         end
 
-        # @param args [Array<String>] argv after `git`
+        # Takes argv after `git` as its positional arguments.
+        #
         # @param name [String] source name, for the failure message
         # @param verb [String] "pull" or "clone", for the failure message
         # @return [Boolean]
         def git_succeeds?(*, name:, verb:)
           _out, err, status = runner.capture("git", *)
-          reporter.bad("#{name}: git #{verb} failed — #{err.lines.first&.strip}") unless status.success?
+          reporter.bad("#{name}: git #{verb} failed: #{err.lines.first&.strip}") unless status.success?
           status.success?
         end
 

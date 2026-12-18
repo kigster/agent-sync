@@ -83,8 +83,12 @@ module Agent
 
         # @param label [String]
         # @param target [String] ~/.agents/label/name
-        # @return [Boolean] whether it is still exactly what this installer copied
-        def unchanged?(label, target) = data["#{label}/#{File.basename(target)}"] == SafePath.fingerprint(target)
+        # @return [Boolean] whether it is still exactly what this installer
+        #   copied; never for an item it has no record of
+        def unchanged?(label, target)
+          recorded = data["#{label}/#{File.basename(target)}"]
+          !recorded.nil? && recorded == SafePath.fingerprint(target)
+        end
 
         # @param label [String]
         # @param name [String]

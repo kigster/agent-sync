@@ -138,7 +138,7 @@ module Agent
           if entry.generated?
             reporter.warn("#{entry.label} #{dim("not built: nothing configured installs one")}")
           else
-            reporter.note("#{entry.label} #{dim("not in the gem's resources")}")
+            reporter.note("#{entry.label} #{dim("nothing to install: neither the gem nor the profile has one")}")
           end
           Summary.zero.with(skipped: 1)
         end

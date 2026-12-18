@@ -56,7 +56,8 @@ module Agent
       # updates every source and links what it carries.
       #
       # @param dry_run [Boolean] say what would happen, write nothing
-      # @param force [Boolean] wipe staging, re-clone, reclaim, reinstall tools already present
+      # @param force [Boolean] fetch every source again into scratch, each replacing its
+      #   checkout only once complete, and reinstall tools already present
       # @param executables [Boolean] false runs no installer: no agents, executables or commands
       # @return [Symbol] :installed
       # @raise [ConfigError] when there is no valid profile, or the configuration
