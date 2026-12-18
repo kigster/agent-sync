@@ -138,6 +138,21 @@ module Agent
         !children.include?(".git") && children.all? { plain_tree?(File.join(path, it)) }
       end
 
+      # Writes text beside path under a hidden name and renames it into place,
+      # so a reader sees the old file or the new one, never a partial write.
+      #
+      # @param path [String]
+      # @param text [String]
+      # @return [void]
+      def write_atomically(path, text)
+        scratch = File.join(File.dirname(path), ".#{File.basename(path)}.agent-sync-#{Process.pid}")
+        File.write(scratch, text)
+        File.rename(scratch, path)
+        scratch = nil
+      ensure
+        File.delete(scratch) if scratch && File.exist?(scratch)
+      end
+
       # What a path holds, as one string that changes whenever a name, a
       # file's bytes or a link's target under it does.
       #

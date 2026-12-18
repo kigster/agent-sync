@@ -254,10 +254,15 @@ module Agent
           report_overrides(entry)
           save_edits(entry, target)
           unless dry_run
-            # Only a single file, a link, or an empty name reaches here: a real
-            # folder always goes in item by item.
-            FileUtils.rm_rf(target)
-            entry.directory? ? copy_items(entry, target) : write_file(entry, target)
+            # Whatever stood here that was not agent-sync's is under .backups
+            # now. A real folder for a folder row never reaches here: it goes
+            # in item by item.
+            if entry.directory?
+              FileUtils.rm_rf(target)
+              copy_items(entry, target)
+            else
+              write_file(entry, target)
+            end
           end
           reporter.ok("#{entry.label} #{dim("<- #{entry.origin}")}")
           Summary.zero.with(copied: 1)
@@ -272,6 +277,7 @@ module Agent
         # @return [void]
         def save_edits(entry, target)
           return set_aside_file(entry, target, "a link") if File.symlink?(target)
+          return set_aside_file(entry, target, "a folder") if File.directory?(target)
           return unless File.file?(target)
           return set_aside_file(entry, target, "a file") if entry.directory?
           return if File.read(target) == entry.text || provenance.unchanged?(entry.label, target)
@@ -281,7 +287,8 @@ module Agent
           reporter.warn("#{entry.label} held edits, saved as #{File.basename(saved)}")
         end
 
-        # A file where a folder belongs, or a link where anything does, is
+        # A file where a folder belongs, a folder where a file does, or a link
+        # where anything does, is
         # somebody's, and --overwrite asks for the shipped copy, not for what
         # was there to vanish. A link is moved as a link, so what it named
         # stays where it is and the link can be put back.
@@ -305,11 +312,15 @@ module Agent
           entry.overrides.each { reporter.warn("#{entry.label}: the profile's \"#{it}\" section replaces the generic one") }
         end
 
+        # Written beside the target and renamed over it, so a write that fails
+        # leaves the old file, never a missing or truncated one that every
+        # agent reads.
+        #
         # @param entry [Instructions]
         # @param target [String]
         # @return [void]
         def write_file(entry, target)
-          File.write(target, entry.text)
+          SafePath.write_atomically(target, entry.text)
           provenance.record(entry.label, target)
         end
 

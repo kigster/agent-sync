@@ -447,6 +447,18 @@ RSpec.describe Agent::Sync::Copier do
     it("keeps its files") { expect(File.read(agents_file("skills/create-plan/SKILL.md"))).to eq("---\nname: create-plan\n---\n") }
   end
 
+  describe "--overwrite where a folder stands in for AGENTS.md" do
+    let(:force) { true }
+
+    before do
+      write(paths.agents, "AGENTS.md/precious.txt", "mine\n")
+      summary
+    end
+
+    it { expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n") }
+    it("saves the folder first") { expect(File.read(agents_file(".backups/AGENTS.md/AGENTS.md.backup.on.#{Date.today.iso8601}/precious.txt"))).to eq("mine\n") }
+  end
+
   describe "a skill whose source holds a .git directory" do
     before do
       write(sources, "create-plan/.git/HEAD", "ref: refs/heads/main\n")
