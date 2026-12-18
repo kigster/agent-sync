@@ -57,7 +57,8 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     let(:profile_config) { "executables: []\nsources: []\n" }
 
     it { is_expected.to have_exit_status(0) }
-    it { is_expected.not_to have_output(/openlanes|agent-lock|gem install/) }
+    # Whole words only: a checkout path such as /home/ci/openlanes/ is not an install.
+    it { is_expected.not_to have_output(%r{gem install|(?<![\w/.-])(?:openlanes|agent-lock)(?![\w/.-])}) }
   end
 
   describe "a profile that lists an executable" do
