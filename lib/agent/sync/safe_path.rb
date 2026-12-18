@@ -83,16 +83,32 @@ module Agent
         (Dir.children(path) - [".git"]).each { tree!(root, File.join(path, it)) }
       end
 
+      # A link to its own folder or one above it stays inside root and still
+      # cannot be copied: resolving it leads back to itself without end.
+      #
       # @param root [String]
       # @param link [String] a symlink under root
       # @return [void]
-      # @raise [ConfigError] when the link points outside root
+      # @raise [ConfigError] when the link points outside root, or at a folder holding it
       def link_inside!(root, link)
         target = File.expand_path(File.readlink(link), File.dirname(link))
         base = File.expand_path(root)
-        return if target.start_with?("#{base}/")
+        raise ConfigError, "#{link} links to #{File.readlink(link)}, outside #{root}" unless target.start_with?("#{base}/")
+        return unless link_to_ancestor?(link)
 
-        raise ConfigError, "#{link} links to #{File.readlink(link)}, outside #{root}"
+        raise ConfigError, "#{link} links to #{File.readlink(link)}, a folder that holds it"
+      end
+
+      # @param link [String]
+      # @return [Boolean] whether link resolves to a directory that holds it,
+      #   or does not resolve at all because it loops
+      def link_to_ancestor?(link)
+        resolved = File.realpath(link)
+        File.directory?(resolved) && "#{File.realpath(File.dirname(link))}/".start_with?("#{resolved}/")
+      rescue Errno::ELOOP
+        true
+      rescue SystemCallError
+        false
       end
 
       # What a path holds, as one string that changes whenever a name, a

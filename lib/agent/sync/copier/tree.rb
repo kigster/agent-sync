@@ -12,16 +12,26 @@ module Agent
       #
       # `.git` is left out at every depth: a source's repository metadata is
       # not part of a skill, and {SafePath.tree!} never checked what is in it.
+      #
+      # The copy lands under a hidden scratch name beside its destination and
+      # is renamed into place only when complete, so a copy that fails halfway
+      # leaves the earlier one, or nothing, never a part that an agent loads.
       module Tree
         module_function
 
         # @param from [String] a file, a directory, or a link to either
-        # @param to [String] where its resolved contents land
+        # @param to [String] where its resolved contents land, replacing what is there
         # @return [void]
         # @raise [Error] when something cannot be read, a dangling link most often
         def copy(from, to)
-          copy_resolved(from, to)
+          scratch = File.join(File.dirname(to), ".#{File.basename(to)}.agent-sync-#{Process.pid}")
+          FileUtils.rm_rf(scratch)
+          FileUtils.mkdir_p(File.dirname(to))
+          copy_resolved(from, scratch)
+          FileUtils.rm_rf(to)
+          File.rename(scratch, to)
         rescue SystemCallError => e
+          FileUtils.rm_rf(scratch)
           raise Error, "could not copy #{from}: #{e.message}"
         end
 

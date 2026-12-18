@@ -192,10 +192,7 @@ module Agent
 
         # @return [Symbol]
         def update(entry, item, dest, name)
-          unless dry_run
-            FileUtils.rm_rf(dest)
-            copy_item(entry, item, dest)
-          end
+          copy_item(entry, item, dest) unless dry_run
           reporter.ok("#{name} #{dim("updated")}")
           :updated
         end

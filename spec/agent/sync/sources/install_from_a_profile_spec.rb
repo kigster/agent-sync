@@ -144,6 +144,28 @@ RSpec.describe Agent::Sync::Sources, "#install from a profile" do
     it("installs nothing through it") { expect(installed_skills).not_to include("escape") }
   end
 
+  # A link back to its own folder or above passes a containment check and
+  # sends the copy round in a loop. The profile's own is refused before
+  # anything runs; a checkout's is skipped like any other bad link.
+  [["its own folder", "."], ["the folder above", ".."]].each do |label, target|
+    describe "a profile-local skill linking to #{label}" do
+      before { File.symlink(target, File.join(paths.profile, "src", "skills", "notes", "loop")) }
+
+      it { expect(attempt).to be_a(Agent::Sync::ConfigError).and have_attributes(message: /loop links to/) }
+      it("installs nothing") { expect { attempt }.not_to(change { File.exist?(paths.skills) }) }
+    end
+  end
+
+  describe "a checkout holding a link to its own folder" do
+    before do
+      sources.install
+      File.symlink(".", File.join(paths.staging, "up", "skills", "alpha", "loop"))
+      sources.install
+    end
+
+    it { expect(output).to include("a folder that holds it").and include("nothing installed from it") }
+  end
+
   describe "a staging directory agent-sync did not make" do
     before do
       sources.install

@@ -385,6 +385,32 @@ RSpec.describe Agent::Sync::Copier do
     it("saves the file first") { expect(File.read(agents_file(".backups/context/context.backup.on.#{Date.today.iso8601}"))).to eq("a file, not a folder\n") }
   end
 
+  # A copy lands under a hidden scratch name and is renamed into place only
+  # when complete: an agent never loads half a skill.
+  describe "a skill that cannot be copied whole" do
+    before { File.symlink(".", File.join(sources, "create-plan", "self")) }
+
+    it { expect(attempt).to be_a(Agent::Sync::Error) }
+
+    it "leaves no part of it in ~/.agents/skills" do
+      attempt
+      expect(Dir.children(agents_file("skills"))).to be_empty
+    end
+
+    describe "when an earlier copy is installed" do
+      before do
+        File.unlink(File.join(sources, "create-plan", "self"))
+        first_install
+        write(sources, "create-plan/SKILL.md", "newer\n")
+        File.symlink(".", File.join(sources, "create-plan", "self"))
+        attempt
+      end
+
+      it { expect(File.read(agents_file("skills/create-plan/SKILL.md"))).to eq("---\nname: create-plan\n---\n") }
+      it { expect(Dir.children(agents_file("skills"))).to eq(%w[create-plan]) }
+    end
+  end
+
   describe "a skill whose source holds a .git directory" do
     before do
       write(sources, "create-plan/.git/HEAD", "ref: refs/heads/main\n")
