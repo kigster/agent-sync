@@ -108,6 +108,21 @@ module Agent
         entries = Dir.children(path).sort.map { [it, fingerprint(File.join(path, it))] }
         "dir:#{Digest::SHA256.hexdigest(JSON.generate(entries))}"
       end
+
+      # What a copy of path would hold: the same as {.fingerprint} for a tree
+      # of real files, but following every link and leaving out `.git`, the
+      # way {Copier::Tree.copy} does. So a source reached through links and
+      # its copy in ~/.agents compare equal exactly when the copy is current.
+      #
+      # @param path [String]
+      # @return [String, nil] nil for a dangling link or a missing path
+      def content_fingerprint(path)
+        return "file:#{Digest::SHA256.file(path).hexdigest}" if File.file?(path)
+        return unless File.directory?(path)
+
+        entries = (Dir.children(path) - [".git"]).sort.map { [it, content_fingerprint(File.join(path, it))] }
+        "dir:#{Digest::SHA256.hexdigest(JSON.generate(entries))}"
+      end
     end
   end
 end

@@ -21,18 +21,34 @@ module Agent
         FILE = ".agent-sync-copies.json"
 
         # @param agents [String] the ~/.agents directory
+        # @param labels [Array<String>] the folders and files the copy table installs
         # @return [Provenance] the record on disk, or an empty one
-        # @raise [ConfigError] when the record is not a JSON object of strings
-        def self.load(agents)
+        # @raise [ConfigError] when the record is not a JSON object of strings,
+        #   each under a key naming one item in one of those folders
+        def self.load(agents, labels:)
           file = File.join(agents, FILE)
           SafePath.reject_link!(file)
           data = File.file?(file) ? JSON.parse(File.read(file)) : {}
-          raise ConfigError, "#{file} is not a record agent-sync wrote" unless data.is_a?(Hash) && data.values.all?(String)
+          raise ConfigError, "#{file} is not a record agent-sync wrote" unless well_formed?(data, labels)
 
           new(file, data)
         rescue JSON::ParserError
           raise ConfigError, "#{file} is not a record agent-sync wrote"
         end
+
+        # A key is what a later run deletes, so one that names `..` or a
+        # folder the copy does not own would aim that delete anywhere.
+        #
+        # @param data [Object]
+        # @param labels [Array<String>]
+        # @return [Boolean]
+        def self.well_formed?(data, labels)
+          data.is_a?(Hash) && data.all? do |key, value|
+            label, name, *rest = key.to_s.split("/", -1)
+            value.is_a?(String) && rest.empty? && labels.include?(label) && SafePath.name?(name)
+          end
+        end
+        private_class_method :well_formed?
 
         # @param file [String] where {#save} writes
         # @param data [Hash{String => String}] "skills/name" => fingerprint

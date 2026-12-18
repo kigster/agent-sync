@@ -43,6 +43,21 @@ RSpec.describe Agent::Sync::CLI::Refresh, type: :aruba do
     it { is_expected.to have_output(/run `agent-sync install --agents-md`/) }
   end
 
+  # refresh replaces nothing it did not copy: a hand-made skill survives it.
+  describe "when ~/.agents/skills holds a skill somebody made by hand" do
+    let(:existing_skill) { File.join(agents, "skills", "userown", "SKILL.md") }
+
+    before do
+      run_command_and_stop("agent-sync refresh", fail_on_error: false)
+      FileUtils.mkdir_p(File.dirname(existing_skill))
+      File.write(existing_skill, "mine\n")
+      run_command_and_stop("agent-sync refresh", fail_on_error: false)
+    end
+
+    it { is_expected.to have_exit_status(0) }
+    it { expect(File.read(existing_skill)).to eq("mine\n") }
+  end
+
   describe "when there is no configuration yet" do
     let(:configuration) { nil }
 

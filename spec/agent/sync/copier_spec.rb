@@ -60,6 +60,14 @@ RSpec.describe Agent::Sync::Copier do
     File.chmod(mode, full) if mode
   end
 
+  # @return [Exception, nil] what the copy raised, or nil
+  def attempt
+    copier.call
+    nil
+  rescue Agent::Sync::Error => e
+    e
+  end
+
   # @param path [String] relative to ~/.agents
   # @return [String]
   def agents_file(path) = File.join(paths.agents, path)
@@ -131,8 +139,8 @@ RSpec.describe Agent::Sync::Copier do
     end
 
     its(:copied) { is_expected.to eq(0) }
-    its(:existing) { is_expected.to eq(5) }
-    its(:conflicts) { is_expected.to eq(1) }
+    its(:existing) { is_expected.to eq(4) }
+    its(:conflicts) { is_expected.to eq(2) }
 
     describe "what it leaves alone" do
       subject { [agents_file("AGENTS.md"), agents_file("context/about.md")].map { File.read(it) } }
@@ -264,6 +272,16 @@ RSpec.describe Agent::Sync::Copier do
       expect(File.read(agents_file("AGENTS.md"))).to eq("# instructions\n\n# Personal\n\nnew rule\n")
     end
 
+    it "saves no backup of a file nobody edited" do
+      summary
+      expect(Dir.glob(agents_file("AGENTS.md.backup.on.*"))).to be_empty
+    end
+
+    it "does not claim it held edits" do
+      summary
+      expect(output).not_to include("held edits")
+    end
+
     describe "when the installed file was edited" do
       before { File.write(agents_file("AGENTS.md"), "edited by hand\n") }
 
@@ -274,6 +292,103 @@ RSpec.describe Agent::Sync::Copier do
         expect(File.read(agents_file("AGENTS.md"))).to eq("edited by hand\n")
       end
     end
+  end
+
+  # Item by item, never the whole folder: what agent-sync copied and nobody
+  # touched follows its source; anything else is left, or with --overwrite
+  # saved aside first.
+  describe "a second install after a source changed a skill" do
+    before do
+      first_install
+      write(sources, "create-plan/SKILL.md", "---\nname: create-plan\n---\nnewer\n")
+    end
+
+    its(:copied) { is_expected.to eq(1) }
+
+    it "updates agent-sync's unedited copy" do
+      summary
+      expect(File.read(agents_file("skills/create-plan/SKILL.md"))).to end_with("newer\n")
+    end
+
+    it "says so" do
+      summary
+      expect(output).to include("skills/create-plan updated")
+    end
+
+    describe "when the copy was edited" do
+      before { File.write(agents_file("skills/create-plan/SKILL.md"), "mine\n") }
+
+      its(:conflicts) { is_expected.to eq(1) }
+
+      it "leaves the edit" do
+        summary
+        expect(File.read(agents_file("skills/create-plan/SKILL.md"))).to eq("mine\n")
+      end
+    end
+
+    describe "when the copy was edited and --overwrite is given" do
+      let(:force) { true }
+      let(:backup) { File.join(paths.agents, ".backups", "skills", "create-plan.backup.on.#{Date.today.iso8601}") }
+
+      before { File.write(agents_file("skills/create-plan/SKILL.md"), "mine\n") }
+
+      it "installs the source's copy" do
+        summary
+        expect(File.read(agents_file("skills/create-plan/SKILL.md"))).to end_with("newer\n")
+      end
+
+      it "saves the edit outside the folder agents read" do
+        summary
+        expect(File.read(File.join(backup, "SKILL.md"))).to eq("mine\n")
+      end
+    end
+  end
+
+  describe "the profile's context after it changed" do
+    before do
+      first_install
+      write(paths.profile, "context/about.md", "# newer\n")
+      summary
+    end
+
+    it { expect(File.read(agents_file("context/about.md"))).to eq("# newer\n") }
+  end
+
+  describe "--overwrite with something agent-sync did not put there" do
+    let(:force) { true }
+
+    before do
+      first_install
+      write(paths.agents, "skills/handmade/SKILL.md", "mine\n")
+      write(paths.agents, "context/mine.md", "mine\n")
+      summary
+    end
+
+    it("keeps a hand-made skill") { expect(File.read(agents_file("skills/handmade/SKILL.md"))).to eq("mine\n") }
+    it("keeps hand-made context") { expect(File.read(agents_file("context/mine.md"))).to eq("mine\n") }
+  end
+
+  describe "a skill whose source holds a .git directory" do
+    before do
+      write(sources, "create-plan/.git/HEAD", "ref: refs/heads/main\n")
+      summary
+    end
+
+    it { expect(File).not_to exist(agents_file("skills/create-plan/.git")) }
+  end
+
+  describe "a copy record naming a path outside its folder" do
+    before { write(paths.agents, ".agent-sync-copies.json", JSON.generate("skills/.." => "dir:x")) }
+
+    it { expect { summary }.to raise_error(Agent::Sync::ConfigError, /agent-sync-copies\.json/) }
+
+    it("touches nothing") { expect { attempt }.not_to(change { Dir.children(paths.agents).sort }) }
+  end
+
+  describe "a copy record naming a folder agent-sync does not copy" do
+    before { write(paths.agents, ".agent-sync-copies.json", JSON.generate("elsewhere/x" => "dir:x")) }
+
+    it { expect { summary }.to raise_error(Agent::Sync::ConfigError, /agent-sync-copies\.json/) }
   end
 
   describe "a skill someone put in ~/.agents/skills by hand" do
@@ -329,8 +444,8 @@ RSpec.describe Agent::Sync::Copier do
       File.write(agents_file("context/about.md"), "edited by hand\n")
     end
 
-    its(:copied) { is_expected.to eq(5) }
-    its(:existing) { is_expected.to eq(0) }
+    its(:copied) { is_expected.to eq(2) }
+    its(:existing) { is_expected.to eq(4) }
 
     describe "what it replaces" do
       subject { File.read(agents_file("context/about.md")) }
@@ -338,6 +453,7 @@ RSpec.describe Agent::Sync::Copier do
       before { copier.call }
 
       it { is_expected.to eq("# reference\n") }
+      it("saves the edit first") { expect(File.read(agents_file(".backups/context/about.md.backup.on.#{Date.today.iso8601}"))).to eq("edited by hand\n") }
     end
   end
 

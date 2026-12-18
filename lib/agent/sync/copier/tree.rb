@@ -9,6 +9,9 @@ module Agent
       # form of `cp -RL`. The sources build makes skills/ out of links into
       # .sources/, and a copy of those links would point back at a work dir
       # ~/.agents is meant to stop depending on.
+      #
+      # `.git` is left out at every depth: a source's repository metadata is
+      # not part of a skill, and {SafePath.tree!} never checked what is in it.
       module Tree
         module_function
 
@@ -29,7 +32,7 @@ module Agent
           return copy_file(from, to) unless File.directory?(from)
 
           FileUtils.mkdir_p(to)
-          Dir.children(from).each { copy_resolved(File.join(from, it), File.join(to, it)) }
+          (Dir.children(from) - [".git"]).each { copy_resolved(File.join(from, it), File.join(to, it)) }
         end
 
         # The mode is set from the resolved file, so a script reached through a

@@ -45,10 +45,11 @@ module Agent
         preflight.require_built!
         header
         preflight.release_link!
-        provenance = Provenance.load(paths.agents)
+        table = Table.for(paths)
+        provenance = Provenance.load(paths.agents, labels: table.map(&:label))
         FileUtils.mkdir_p(paths.agents) unless dry_run
         placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:, provenance:)
-        summary = carry_over + Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
+        summary = carry_over + table.select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
         provenance.save unless dry_run
         footer(summary)
         summary
