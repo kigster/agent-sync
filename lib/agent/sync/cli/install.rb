@@ -49,6 +49,7 @@ module Agent
           paths = paths(profile: options[:profile])
           sources = Sources.new(paths:, reporter:)
           sources.ready!
+          sources.sync_schema(dry_run:)
           ui.warn("#{sources.config_label} has uncommitted changes; installing the working copy") if sources.modified?
 
           if assemble?(options, selection)

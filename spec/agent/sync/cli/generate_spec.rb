@@ -42,6 +42,7 @@ RSpec.describe Agent::Sync::CLI::Generate, type: :aruba do
     it { expect(File.read(File.join(profile, "config", "configuration.yml"))).to start_with("# yaml-language-server: $schema=./configuration.schema.json") }
     it { expect(profile_files).to include("config/configuration.schema.json", "context/forbidden-identities.md", "src/skills/.gitkeep", "src/plugins/.gitkeep") }
     it("copies none of the gem's skills") { expect(profile_files.grep(/SKILL\.md/)).to be_empty }
+    it("keeps the schema copy out of git") { expect(File.read(File.join(profile, ".gitignore"))).to include("config/configuration.schema.json") }
     it { expect(instructions).to include("## Tools this profile installs", "alock acquire", "openlanes") }
     it { is_expected.to have_output(%r{created ~/\.config/agent-sync/profile}) }
     it { is_expected.to have_output(/agent-sync install --dry-run/) }

@@ -132,6 +132,10 @@ module Agent
       # @raise [ConfigError] when there is no valid profile
       def ready! = file.ready!
 
+      # @param dry_run [Boolean]
+      # @return [void]
+      def sync_schema(dry_run:) = file.sync_schema(dry_run:)
+
       private
 
       # @return [Paths]

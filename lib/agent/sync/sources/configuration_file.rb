@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "yaml"
 
@@ -73,6 +74,22 @@ module Agent
           status, _err, result = runner.capture("git", "--no-optional-locks", "-C", paths.profile,
                                                 "status", "--porcelain", "--", "config/configuration.yml")
           result.success? && !status.strip.empty?
+        end
+
+        # The schema beside the configuration, which editors read through its
+        # `$schema=./configuration.schema.json` line, is the installed gem's.
+        # The profile's .gitignore keeps it out of git, so every machine keeps
+        # its own copy current and an upgrade never leaves a stale one behind.
+        #
+        # @param dry_run [Boolean]
+        # @return [void]
+        def sync_schema(dry_run:)
+          copy = File.join(File.dirname(path), File.basename(paths.config_schema))
+          SafePath.reject_link!(copy)
+          return if File.file?(copy) && File.read(copy) == File.read(paths.config_schema)
+
+          FileUtils.cp(paths.config_schema, copy) unless dry_run
+          reporter.note("#{File.basename(copy)} #{dry_run ? "would be" : "is"} updated to this release's")
         end
 
         private

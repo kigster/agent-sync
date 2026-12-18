@@ -78,6 +78,21 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     it { expect(File).not_to exist(agents) }
   end
 
+  # The schema beside the configuration is the gem's, kept current by every
+  # install, so an editor never checks a profile against an older release.
+  describe "a profile whose schema copy is out of date" do
+    let(:schema_copy) { File.join(home, ".config", "agent-sync", "profile", "config", "configuration.schema.json") }
+    let(:existing) { { ".config/agent-sync/profile/config/configuration.schema.json" => "{}\n" } }
+
+    it { expect(File.read(schema_copy)).to eq(File.read(Agent::Sync::Paths.default.config_schema)) }
+
+    describe "under a dry run" do
+      let(:flags) { "--no-sources --dry-run" }
+
+      it { expect(File.read(schema_copy)).to eq("{}\n") }
+    end
+  end
+
   describe "the profile's instructions and context" do
     let(:existing) do
       { ".config/agent-sync/profile/config/AGENTS.md" => "# Personal\n\n## Pets\n\ncats\n",
