@@ -199,6 +199,24 @@ RSpec.describe Agent::Sync::CLI::Generate, type: :aruba do
     it { expect(File).not_to exist(config_home) }
   end
 
+  # A git that answers --version and fails init: the profile is a git
+  # repository or it is nothing, so no half-made directory stays behind to
+  # make the retry refuse.
+  describe "when git init fails" do
+    before do
+      bin = expand_path("fake-bin")
+      FileUtils.mkdir_p(bin)
+      File.write(File.join(bin, "git"), "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho 'init refused' >&2\nexit 1\n")
+      File.chmod(0o755, File.join(bin, "git"))
+      set_environment_variable("PATH", "#{bin}:/usr/bin:/bin")
+      run_command_and_stop("agent-sync generate --flow minimal", fail_on_error: false)
+    end
+
+    it { is_expected.to have_exit_status(78) }
+    it { is_expected.to have_output(/git init .* failed: init refused/) }
+    it { expect(File).not_to exist(profile) }
+  end
+
   # The profile's own skills reach the machine the way every other source's
   # do: copied as real files into ~/.agents/skills, then linked into ~/.claude.
   describe "a profile-local skill, through install" do

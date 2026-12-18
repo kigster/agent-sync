@@ -145,19 +145,26 @@ module Agent
         files.each { reporter.say("    #{it}") }
       end
 
+      # The profile is a git repository or nothing: when any step fails, the
+      # directory this made is removed, so a retry is not refused as taken.
+      #
       # @param config [Hash]
       # @return [void]
       def create(config)
+        made = !File.exist?(paths.profile)
         FileUtils.mkdir_p(paths.profile)
         File.chmod(0o700, paths.profile)
+        _out, err, status = runner.capture("git", "init", "--quiet", paths.profile)
+        raise ConfigError, "git init #{label} failed: #{err.strip}" unless status.success?
+
         FileUtils.cp_r(File.join(paths.profile_template, "."), paths.profile)
         FileUtils.cp(paths.config_schema, File.dirname(paths.config_file))
         File.write(paths.config_file, "# yaml-language-server: $schema=./configuration.schema.json\n#{YAML.dump(config)}")
         File.write(paths.additions, instructions(config))
-        _out, err, status = runner.capture("git", "init", "--quiet", paths.profile)
-        raise ConfigError, "git init #{label} failed: #{err.strip}" unless status.success?
-
         reporter.ok("created #{label}")
+      rescue StandardError, Interrupt
+        made ? FileUtils.rm_rf(paths.profile) : FileUtils.rm_rf(Dir.children(paths.profile).map { File.join(paths.profile, it) })
+        raise
       end
 
       # @param config [Hash]
