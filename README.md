@@ -29,8 +29,7 @@ It belongs to a set of three gems:
 > - The gem's own skills install only when the profile lists a source with `bundled: true`.
 > - `install` no longer runs `gem install openlanes agent-lock`, and `--no-gems` is gone. List them under `executables:` in the profile to keep them.
 > - `--refetch` fetches each source again into a scratch directory and swaps it in only when the fetch succeeds. It no longer deletes `.sources` first, and it no longer takes over a directory in `skills/` or `plugins/` that agent-sync did not make.
-> - `~/.agents/skills`, `plugins` and `context` are updated item by item. An item agent-sync copied and nobody edited follows its source, and `install` deletes it when the profile drops its source or filters the skill out. An item it did not copy, or one edited since, is left alone; `--overwrite` saves it under `~/.agents/.backups/` first, and `refresh` never replaces it.
-> - `install -y` is gone; `install` asks nothing.
+> - `~/.agents/skills`, `plugins` and `context` are updated item by item. An item agent-sync copied and nobody edited follows its source, and `install` deletes it when the profile drops its source or filters the skill out. An item it did not copy, or one edited since, is left alone; `--overwrite` saves it under `~/.agents/.backups/` first, and `refresh` never replaces it. An item already there that is identical to its source is adopted as agent-sync's own, so dropping that source later removes it.
 > - A `manifest.json` that is not one agent-sync wrote now stops the run instead of being replaced.
 > - Source names must match `[A-Za-z0-9_][A-Za-z0-9._-]*`, and `path:` must be relative, without `.` or `..` parts.
 >
