@@ -150,13 +150,24 @@ RSpec.describe Agent::Sync::Sources, "#check" do
     end
   end
 
+  # uniqueItems compares whole entries, so a name repeated with another
+  # repository passes it; both validators check names on their own.
+  describe "one name on two different sources" do
+    let(:doc) { { "sources" => [{ "name" => "up", "type" => "skills", "repo" => "r" }, { "name" => "Up", "type" => "skills", "repo" => "s" }] } }
+
+    it { expect(schema.violations(doc)).to eq(["/sources duplicate-name"]) }
+    it { expect { sources.check }.to raise_error(Agent::Sync::ConfigError, /up named more than once/) }
+  end
+
   describe "keys nothing reads" do
     {
       "a misspelled top-level key" => [{ "sorces" => [] }, false],
       "update: on a tool entry, which both of them read" => [{ "executables" => [{ "name" => "bt", "installer" => "curl x | sh", "update" => "bt update" }] }, true],
       "a misspelled key on an agent" => [{ "agents" => [{ "name" => "claude", "instaler" => "curl x | sh" }] }, false],
       "two sources under one name" => [{ "sources" => Array.new(2) { { "name" => "up", "type" => "skills", "repo" => "r" } } }, false],
-      "a source that is not a mapping" => [{ "sources" => ["up"] }, false]
+      "a source that is not a mapping" => [{ "sources" => ["up"] }, false],
+      "two sources whose names differ only in case" => [{ "sources" => [{ "name" => "up", "type" => "skills", "repo" => "r" },
+                                                                        { "name" => "Up", "type" => "skills", "repo" => "s" }] }, false]
     }.each do |label, (document, acceptable)|
       describe "with #{label}" do
         let(:doc) { document }
