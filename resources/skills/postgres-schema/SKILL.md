@@ -1,6 +1,6 @@
 ---
 name: postgres-schema
-description: "PostgreSQL schema design, migration safety and index conventions, and the router to the class-specific PostgreSQL skill. Start here for any PostgreSQL work: designing a table, writing or reviewing a migration, choosing a primary key, adding an index, naming tables or columns, choosing logical or physical deletes, foreign keys and ON DELETE, backfills, lock_timeout, NOT VALID constraints, strong_migrations, schema_format, uuidv7, timestamptz, N+1 queries, pgbouncer pooling, pgvector, or third-party schemas such as stripe.*. Then load postgres-lax, postgres-strict or postgres-analytics as it directs."
+description: "PostgreSQL schema design, migration safety and index conventions, and the router to the class-specific PostgreSQL skill. Start here for any PostgreSQL work: designing a table, writing or reviewing a migration, choosing a primary key, adding an index, naming tables or columns, soft delete or deleted_at versus physical deletes, foreign keys and ON DELETE, strong_migrations, schema_format, CREATE INDEX CONCURRENTLY, invalid index, partial index, reversible or irreversible migration, rollback, down migration, expand and contract, backfills, lock_timeout, NOT VALID and VALIDATE CONSTRAINT, table rewrite, uuidv7, timestamptz, N+1 and strict_loading, connection pooling, pgbouncer, pgvector, or third-party schemas such as stripe.* or plaid.*. Then load postgres-lax, postgres-strict or postgres-analytics as it directs."
 ---
 
 # PostgreSQL schema design
@@ -15,7 +15,7 @@ Every later rule depends on the class:
 | `PG-strict`    | OLTP holding money, PII, health records or anything with legal consequence: immutability, audit trails, RLS, logical deletes. | `postgres-strict`    |
 | `PG-analytics` | Warehouse: batch ingestion, partitions, materialized views, a few users running long queries.                                 | `postgres-analytics` |
 
-The class is recorded in the project's `AGENTS.md` or `CLAUDE.md`. If it is missing, ask the developers, then write their answer there.
+The class is recorded in the project's `AGENTS.md` or `CLAUDE.md`. If it is missing, **stop and ask the application developers**, then write their answer there.
 
 - **Default to `PG-lax`.** Most applications are.
 - **Escalate per table.** A table holding money, PII, health data or legally consequential data follows the `PG-strict` rules (logical deletes, audit trail, explicit `ON DELETE`, locking discipline) while the rest of the schema stays lax. A social app with a `payments` table is a lax application with a few strict tables. An application is `PG-strict` as a whole when those tables are the product.
@@ -43,8 +43,8 @@ These pass review and surface later as an outage, a lock or a leak. They hold fo
 1. **Every `ALTER TABLE` sets `lock_timeout`.** A migration waiting for its `ACCESS EXCLUSIVE` lock queues every later query behind it, so it takes the site down without ever running.
 1. **`null: false` on an existing column takes three steps:** add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` in a separate migration, then `SET NOT NULL`, which PG 12+ accepts on the validated constraint's proof. A new column with a default is safe on PG 11+.
 1. **Backfills run batched, in their own migration or task**, never in a transaction with DDL.
-1. **Renames and drops go through `ignored_columns`:** ignore, deploy, then drop, because old processes still run mid-deploy.
-1. **`schema_format = :sql`.** `schema.rb` drops partial indexes, expression indexes, exclusion constraints, generated columns and extensions.
+1. **Drops go through `ignored_columns`:** ignore, deploy, then drop, because old processes still run mid-deploy. **Renames use expand and contract:** add the new column, backfill, switch reads and writes, then ignore and drop the old one.
+1. **`schema_format = :sql`.** `schema.rb` cannot represent triggers, functions, views or partitioned tables, so a database loaded from it silently lacks them.
 1. **Primary keys carry no business meaning and are never composite.** On PG 18 use `uuidv7()`, which keeps the insert locality `uuidv4()` destroys; it does reveal creation time to anyone holding the ID.
 1. **Every reference has a foreign key with `ON DELETE` stated.** Rails validations are not constraints, and an unstated `ON DELETE` is `NO ACTION`, a decision nobody made. The right value depends on the class.
 1. **`timestamptz`, never `timestamp`.**
