@@ -5,13 +5,15 @@ description: "List the keys in encrypted Rails credentials without printing a si
 
 # Rails credentials: keys only
 
-`rails credentials:show` prints every secret into the transcript and the logs. Pipe it through a filter that keeps the key names and drops the values. Run it from the app root, with the environment's key available:
+`rails credentials:show` prints every secret into the transcript and the logs. Pipe it through a filter that parses the YAML and prints only hash keys. Values, list items and multi-line strings never reach the output. Run it from the app root, with the environment's key available:
 
 ```bash
-bin/rails credentials:show --environment production | awk 'BEGIN{FS=":"}{printf "%s:\n", $1}' | sed '/^:$/d'
+bin/rails credentials:show --environment production | ruby -ryaml -e '
+  walk = ->(node, depth) { node.each { |key, value| puts "#{"  " * depth}#{key}:"; walk.(value, depth + 1) if value.is_a?(Hash) } if node.is_a?(Hash) }
+  walk.(YAML.safe_load($stdin.read, permitted_classes: [Symbol], aliases: true), 0)'
 ```
 
 - Use `--environment development` or `staging` for those files, or drop the flag for `config/credentials.yml.enc`.
 - Indentation survives, so nested keys read as a tree.
 - In a direnv project, prefix it with `direnv exec .`.
-- If BSD `awk` or `sed` misbehaves, use `gawk` and `gsed`.
+- A list prints as its key alone; its items are values.
