@@ -23,7 +23,7 @@ The class is recorded in the project's `AGENTS.md` or `CLAUDE.md`. If it is miss
 ## 2. Read the core reference, then the class skill
 
 1. [`references/core.md`](references/core.md) holds every rule that is true for all classes: naming, keys, deletes, indexes, money, timeouts, pooling, replicas, observability. Read it before writing schema.
-1. Invoke the class skill by name. It carries only the deltas:
+1. Invoke the class skill by name and read its references. It carries only the deltas:
    - `postgres-lax`: replica topology, read/write routing, physical deletes.
    - `postgres-strict`: RLS, audit trails, encryption, locking, logical deletes.
    - `postgres-analytics`: partitioning, materialized views, batch ingestion.
