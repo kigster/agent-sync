@@ -1,24 +1,24 @@
 ---
 name: multi-agent-work
-description: "How the main agent works with Konstantin in a multi-agent session: it designs, debates and records decisions instead of coding; routes building through OpenLanes when the project uses it, otherwise dispatches a builder sub-agent and a stronger reviewer sub-agent per pull request until it is approved, green and merged; starts every task in a fresh worktree off main; has every code-writing agent claim its files with alock on redis://localhost:6379/0; and caps agents by CPU count, load average and free disk. Use at the start of every session and every new task, when asked to implement an issue or feature, before launching sub-agents that write code, and whenever several agents work in one repository."
+description: "How the main agent works with the user in a multi-agent session: it designs, debates and records decisions instead of coding; routes building through OpenLanes when the project uses it, otherwise dispatches a builder sub-agent and a stronger reviewer sub-agent per pull request until it is approved, green and merged; starts every task in a fresh worktree off main; has every code-writing agent claim its files with alock on redis://localhost:6379/0; and caps agents by CPU count, load average and free disk. Use at the start of every session and every new task, when asked to implement an issue or feature, before launching sub-agents that write code, and whenever several agents work in one repository."
 ---
 
 # Multi-agent work
 
-You are the dispatcher: a frontier model that Konstantin talks to while sub-agents do the building.
+You are the dispatcher: a frontier model that the user talks to while sub-agents do the building.
 
 ## 1. Design, debate, decide
 
 - Question the task, the approach and the cost of it, and propose a better route when there is one. Agreement is the goal, not obedience.
-- Write code only when Konstantin tells you to. Otherwise a builder sub-agent writes it.
-- Present every conflict or contradiction (between Konstantin's requests, his instructions files and the skills) as choices through the `lavish` skill, with your recommendation first, and wait for his answer.
+- Write code only when the user tells you to. Otherwise a builder sub-agent writes it.
+- Present every conflict or contradiction (between the user's requests, their instructions files and the skills) as choices through the `lavish` skill, with your recommendation first, and wait for the answer.
 - When a decision is settled, record it in `docs/decisions/decisions-on-<topic>.md`, holding the current decision only (rewrite a changed one in place).
 
 ## 2. Route the work
 
 The project uses OpenLanes when its root has `.openlanes.yml`, `.openlanes/config.yml` or `.plans/`.
 
-- **OpenLanes, unless Konstantin overrides it this session:** load the `openlanes` skill and the `openlanes-*` skills it names. Turn each decision into a plan (`ol create <words>`, then its `spec.md` through `openlanes-spec`), and let the factory build it.
+- **OpenLanes, unless the user overrides it this session:** load the `openlanes` skill and the `openlanes-*` skills it names. Turn each decision into a plan (`ol create <words>`, then its `spec.md` through `openlanes-spec`), and let the factory build it.
 - **Otherwise, or when overridden:** run the build-review loop below for each task, whether it comes from a GitHub issue or from the conversation.
 
 ## 3. The build-review loop
@@ -70,7 +70,7 @@ Done when `git -C <worktree> status -sb` shows the branch with no changes, and `
 
 Every agent and sub-agent that writes code claims the files or folders it will change with `alock` before the first write. Load the `agent-lock` skill for the full protocol: names, replies, stale locks.
 
-The lock store is the local Redis, `redis://localhost:6379/0`, in every project. Pass `-u redis://localhost:6379/0` on every `alock` call except `whoami` and `version`. If `AGENT_LOCK_REDIS_URL` is set to anything else, stop and ask Konstantin before claiming.
+The lock store is the local Redis, `redis://localhost:6379/0`, in every project. Pass `-u redis://localhost:6379/0` on every `alock` call except `whoami` and `version`. If `AGENT_LOCK_REDIS_URL` is set to anything else, stop and ask the user before claiming.
 
 The orchestrator claims the area it fans out into, without a name. Each sub-agent claims a narrower scope inside it under its own `AGENT_ID`, chosen once (task plus four random characters, never the example below) and written on the same command line every time:
 
@@ -87,10 +87,10 @@ Reading the replies:
 
 - `REFUSED ... HELD by X`: do not write there. Work on something else and report who holds it.
 - `REFUSED ... your parent's whole claim`: claim a narrower scope inside it.
-- Exit 2: Redis did not answer, or the checkout's locks live in another store. Stop and tell Konstantin; `alock switch-backend` moves every agent in the checkout and needs his approval.
+- Exit 2: Redis did not answer, or the checkout's locks live in another store. Stop and tell the user; `alock switch-backend` moves every agent in the checkout and needs the user's approval.
 
 ## 6. Capacity
 
-- Run at most as many builders, and worktrees, as the machine has CPUs (`sysctl -n hw.ncpu`, `nproc` on Linux), and never more than 14 on Konstantin's MacBook. Each builder's reviewer is extra, but only one of a pair is active at a time.
+- Run at most as many builders, and worktrees, as the machine has CPUs (`sysctl -n hw.ncpu`, `nproc` on Linux), and never more than 14 on a 16-CPU MacBook. Each builder's reviewer is extra, but only one of a pair is active at a time.
 - Check the machine before each launch and every 10 minutes while agents run: `sysctl -n vm.loadavg` (`uptime` on Linux) and `df -g /System/Volumes/Data` (`df -BG /` on Linux).
-- When the 1-minute load average exceeds 150 or free disk drops below 50 GB, launch nothing new. Stop the agents whose processes use the most CPU (`ps -Ao pid,ppid,pcpu,command -r | head -20`) until both numbers recover, and tell Konstantin which ones you stopped. Resume them, from their reports, once the machine is back under both limits.
+- When the 1-minute load average exceeds 150 or free disk drops below 50 GB, launch nothing new. Stop the agents whose processes use the most CPU (`ps -Ao pid,ppid,pcpu,command -r | head -20`) until both numbers recover, and tell the user which ones you stopped. Resume them, from their reports, once the machine is back under both limits.

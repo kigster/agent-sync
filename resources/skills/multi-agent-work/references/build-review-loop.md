@@ -10,7 +10,7 @@ Pick the cheapest builder that can finish the task, and a reviewer at least one 
 | :-------------------------------------------------------------------------------- | :------- | :---------------------------------------------------- |
 | Docs, configuration, a mechanical rename, a one-file fix with a known recipe      | `haiku`  | `sonnet`                                              |
 | A feature or fix inside one module, with a clear spec                             | `sonnet` | `opus`                                                |
-| Cross-module design, concurrency, security, data migrations, root-cause debugging | `opus`   | `opus`, or `fable` only after Konstantin agrees to it |
+| Cross-module design, concurrency, security, data migrations, root-cause debugging | `opus`   | `opus`, or `fable` only after the user agrees to it |
 
 Write the prompt for the model that reads it:
 
@@ -84,7 +84,7 @@ Once the verdict is approved or passed:
 
 ## Relaying
 
-- **Rejected, or CI red:** resume the builder with the reviewer's report and the PR URL. When it reports back, resume the reviewer. After three rounds on the same finding, bring Konstantin in.
+- **Rejected, or CI red:** resume the builder with the reviewer's report and the PR URL. When it reports back, resume the reviewer. After three rounds on the same finding, bring the user in.
 
 - **Ready to merge:** the reviewer has exited. Stop the builder if it is running, then:
 
