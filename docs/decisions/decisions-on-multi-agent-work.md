@@ -1,0 +1,38 @@
+# Decisions on multi-agent work
+
+The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries these decisions. The owner settled them on 2026-12-19.
+
+## The dispatcher
+
+- The main session is the dispatcher, on the top frontier model. It designs, debates and records decisions, and writes code only when told to.
+- Conflicts between the owner's requests, their instructions files and the skills go to them as choices through the `lavish` skill.
+- The skill is the single source for the agent process. The owner's global instructions point to it instead of repeating it.
+
+## Routing
+
+- A project uses OpenLanes when its root has `.openlanes/config.yml`. Then decisions become plans and the factory builds them, unless the owner overrides it for the session.
+- Otherwise each task runs the build-review loop.
+
+## The build-review loop
+
+- The builder runs on the cheapest model that can do the task. The reviewer is stronger: Opus by default, and Fable only with the owner's yes.
+- Rejections loop between the same builder and reviewer. After three rounds on one finding, the owner is brought in.
+- Only the reviewer who rejected lifts `review-rejected`. The builder adds `review-addressed`.
+- On approval the reviewer rebases, pushes with `--force-with-lease` and waits for CI. The dispatcher stops the builder and merges.
+
+## Worktrees and locks
+
+- Every task gets a fresh worktree off the default branch, at `<primary>/.claude/worktrees/<slug>`. The primary checkout is pulled only when it is clean and on the default branch.
+- A repository that does not ignore `.claude` gets `/.claude/` in its `.gitignore`.
+- Every agent that writes code claims its files with `alock` on `redis://localhost:6379/0`, passing `-u` on every call. The owner's shell also exports `AGENT_LOCK_REDIS_URL` with the same URL.
+
+## Capacity
+
+- At most CPUs minus 2 builders and worktrees at once: 14 on a 16-CPU MacBook.
+- Above a 1-minute load average of 150, or under 50 GB of free disk, nothing new launches and the agents using the most CPU stop.
+
+## Rejected alternatives
+
+- Naming the skill `/sdlc`.
+- Shipping the skill only in the private profile: it stays in the public gem, without the owner's name.
+- Decision files named `decision-about-<topic>.md`: they stay `decisions-on-<topic>.md`.
