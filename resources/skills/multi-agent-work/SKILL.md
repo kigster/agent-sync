@@ -16,7 +16,7 @@ You are the dispatcher: a frontier model that the user talks to while sub-agents
 
 ## 2. Route the work
 
-The project uses OpenLanes when its root has `.openlanes.yml`, `.openlanes/config.yml` or `.plans/`.
+The project uses OpenLanes when its root has `.openlanes/config.yml`.
 
 - **OpenLanes, unless the user overrides it this session:** load the `openlanes` skill and the `openlanes-*` skills it names. Turn each decision into a plan (`ol create <words>`, then its `spec.md` through `openlanes-spec`), and let the factory build it.
 - **Otherwise, or when overridden:** run the build-review loop below for each task, whether it comes from a GitHub issue or from the conversation.
@@ -49,6 +49,7 @@ Run this as one Bash call, since variables do not survive between calls. Give `c
 ```bash
 primary=/absolute/path/to/the/primary/checkout
 base=$(git -C "$primary" rev-parse --abbrev-ref origin/HEAD 2>/dev/null || echo origin/main)
+claude_ignored=no; git -C "$primary" check-ignore -q .claude/probe && claude_ignored=yes
 git -C "$primary" fetch origin
 # Pull only when the primary checkout is clean and on the default branch; otherwise leave it alone.
 if [[ $(git -C "$primary" branch --show-current) == "${base#origin/}" && -z $(git -C "$primary" status --porcelain) ]]; then
@@ -56,21 +57,23 @@ if [[ $(git -C "$primary" branch --show-current) == "${base#origin/}" && -z $(gi
 fi
 branch=$(timeout 10 ~/.agents/bin/create-branch-name add generate command) || exit 1
 worktree="$primary/.claude/worktrees/${branch#*/}"
-git -C "$primary" check-ignore -q .claude/worktrees/probe || echo '/.claude/worktrees/' >> "$primary/.git/info/exclude"
+# Hide .claude locally now; the .gitignore commit below hides it for everyone once it merges.
+[[ $claude_ignored == yes ]] || echo '/.claude/' >> "$primary/.git/info/exclude"
 git -C "$primary" worktree add --no-track -b "$branch" "$worktree" "$base" &&
   cd "$worktree" && ~/.agents/bin/setup-worktree && { [[ ! -f .envrc ]] || direnv allow .; } &&
+  { [[ $claude_ignored == yes ]] || { printf '\n/.claude/\n' >> .gitignore && git add .gitignore && git commit -q -m "Ignore the .claude folder"; }; } &&
   echo "branch=$branch worktree=$worktree base=$base"
 ```
 
 `setup-worktree` copies the git-ignored `.env*` files and credential keys a fresh worktree lacks. Use the printed branch and path literally in every later command and brief.
 
-Done when `git -C <worktree> status -sb` shows the branch with no changes, and `git -C <worktree> rev-parse HEAD` equals `git -C <primary> rev-parse <base>`.
+Done when `git -C <worktree> status -sb` shows the branch with no changes, and `git -C <worktree> log --oneline <base>..HEAD` is empty, or holds only the commit that ignores `.claude`.
 
 ## 5. Claim before you write
 
 Every agent and sub-agent that writes code claims the files or folders it will change with `alock` before the first write. Load the `agent-lock` skill for the full protocol: names, replies, stale locks.
 
-The lock store is the local Redis, `redis://localhost:6379/0`, in every project. Pass `-u redis://localhost:6379/0` on every `alock` call except `whoami` and `version`. If `AGENT_LOCK_REDIS_URL` is set to anything else, stop and ask the user before claiming.
+The lock store is the local Redis, `redis://localhost:6379/0`, in every project. Pass `-u redis://localhost:6379/0` on every `alock` call except `whoami` and `version`, even where the shell exports `AGENT_LOCK_REDIS_URL` with the same URL. If that variable names anything else, stop and ask the user before claiming.
 
 The orchestrator claims the area it fans out into, without a name. Each sub-agent claims a narrower scope inside it under its own `AGENT_ID`, chosen once (task plus four random characters, never the example below) and written on the same command line every time:
 
@@ -91,6 +94,6 @@ Reading the replies:
 
 ## 6. Capacity
 
-- Run at most as many builders, and worktrees, as the machine has CPUs (`sysctl -n hw.ncpu`, `nproc` on Linux), and never more than 14 on a 16-CPU MacBook. Each builder's reviewer is extra, but only one of a pair is active at a time.
+- Run at most CPUs minus 2 builders, and worktrees, at once (`sysctl -n hw.ncpu`, `nproc` on Linux): 14 on a 16-CPU MacBook. Each builder's reviewer is extra, but only one of a pair is active at a time.
 - Check the machine before each launch and every 10 minutes while agents run: `sysctl -n vm.loadavg` (`uptime` on Linux) and `df -g /System/Volumes/Data` (`df -BG /` on Linux).
 - When the 1-minute load average exceeds 150 or free disk drops below 50 GB, launch nothing new. Stop the agents whose processes use the most CPU (`ps -Ao pid,ppid,pcpu,command -r | head -20`) until both numbers recover, and tell the user which ones you stopped. Resume them, from their reports, once the machine is back under both limits.

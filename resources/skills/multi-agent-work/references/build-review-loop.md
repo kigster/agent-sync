@@ -6,10 +6,10 @@ One builder and one reviewer per pull request, both sub-agents, both resumable. 
 
 Pick the cheapest builder that can finish the task, and a reviewer at least one step stronger, strong enough to catch security holes, logic errors and poor class or module design.
 
-| The task                                                                          | Builder  | Reviewer                                              |
-| :-------------------------------------------------------------------------------- | :------- | :---------------------------------------------------- |
-| Docs, configuration, a mechanical rename, a one-file fix with a known recipe      | `haiku`  | `sonnet`                                              |
-| A feature or fix inside one module, with a clear spec                             | `sonnet` | `opus`                                                |
+| The task                                                                          | Builder  | Reviewer                                            |
+| :-------------------------------------------------------------------------------- | :------- | :-------------------------------------------------- |
+| Docs, configuration, a mechanical rename, a one-file fix with a known recipe      | `haiku`  | `sonnet`                                            |
+| A feature or fix inside one module, with a clear spec                             | `sonnet` | `opus`                                              |
 | Cross-module design, concurrency, security, data migrations, root-cause debugging | `opus`   | `opus`, or `fable` only after the user agrees to it |
 
 Write the prompt for the model that reads it:
@@ -23,6 +23,7 @@ Write the prompt for the model that reads it:
 - Launch each agent with the Agent tool, `model` set explicitly and `run_in_background: true`. Record its id.
 - A sub-agent that has reported is idle: resume it with `SendMessage` to its id, carrying the new instructions.
 - `TaskStop` stops a running agent. An idle builder needs no stop: you simply never resume it.
+- A sub-agent can write only in the worktree your session is in, and a resumed one follows your session rather than the worktree it started in. Stay in a builder's worktree (`EnterWorktree` with `path`) from its launch until its report arrives, and run builders for different worktrees one after another, not side by side.
 - Keep a ledger in the conversation, one row per task: branch, worktree, builder id and model, reviewer id and model, PR number, state.
 
 ## The builder's brief
