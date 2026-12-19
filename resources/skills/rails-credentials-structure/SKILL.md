@@ -1,23 +1,17 @@
 ---
 name: rails-credentials-structure
-description: Inspect the key structure of encrypted Rails credentials WITHOUT printing any secret values. Use whenever you need to know what keys exist in config/credentials (any environment) — e.g. to wire a credentials.dig(...) lookup — instead of running a bare `credentials:show`, which would dump secrets into the transcript.
+description: "List the keys in encrypted Rails credentials without printing a single secret value. Use whenever you need to know which keys exist in config/credentials for any environment, for example to wire a credentials.dig(...) lookup, instead of running a bare credentials:show."
 ---
 
-# Rails credentials: structure only, never values
+# Rails credentials: keys only
 
-To see which keys exist in encrypted credentials without exposing the values,
-run (from the app root, with the right master/environment key available):
+`rails credentials:show` prints every secret into the transcript and the logs. Pipe it through a filter that keeps the key names and drops the values. Run it from the app root, with the environment's key available:
 
 ```bash
-rails credentials:show --environment production | awk 'BEGIN{FS=":"}{printf "%s:\n", $1}' | sed '/^:$/d'
+bin/rails credentials:show --environment production | awk 'BEGIN{FS=":"}{printf "%s:\n", $1}' | sed '/^:$/d'
 ```
 
-- Swap `--environment production` for `development`, `staging`, or drop it for
-  the default `config/credentials.yml.enc`.
-- Indentation is preserved, so nested keys remain readable as a tree.
-- On macOS with the user's toolchain conventions, `gawk`/`gsed` are drop-in
-  replacements for `awk`/`sed` if the BSD versions misbehave.
-- In direnv-managed projects run it as `direnv exec . bin/rails credentials:show ... | ...`.
-
-Never run a bare `credentials:show` when only the structure is needed — the
-output lands in transcripts/logs and leaks every secret in the file.
+- Use `--environment development` or `staging` for those files, or drop the flag for `config/credentials.yml.enc`.
+- Indentation survives, so nested keys read as a tree.
+- In a direnv project, prefix it with `direnv exec .`.
+- If BSD `awk` or `sed` misbehaves, use `gawk` and `gsed`.

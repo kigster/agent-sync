@@ -1,18 +1,15 @@
 ---
 name: python-conventions
-description: "Python conventions: four-space indentation, recent language features, `uv venv` for environments, a justfile to drive the project, Pydantic for data classes and PydanticAI for AI code, and Alembic or yoyo-migrations for schema changes. Use when writing or reviewing Python, or setting a Python project up."
+description: "Python conventions: modern Python 3.13+ with type hints everywhere, async for I/O, uv for environments, a justfile to drive the project, Pydantic data classes, PydanticAI for AI code, tests in a separate tests/ folder, and Alembic or yoyo-migrations for schema changes. Use when writing or reviewing Python, or setting up a Python project."
 ---
 
-## **Python**
+# Python
 
-Always use 4-spaces indentation.
-
-As much as possible use async features of Python and multi-threading where it saves on overall time (eg, other threads are performing IO operations).
-
-Always use data type hints everywhere they are supported.
-
-Always write tests, and prefer a separate test folder such as tests instead of putting tests together with the source files. This allows shipping a Python module without including the test directory, reducing it's size.
-
-Do aggressively utilize the most recent langauge features (Python 13.3+). Use `uv venv` to setup Python environment. Use `justfile` to control the project. Use `Pydantic` library always to define data classes, and use `PydanticAI` for the AI related code. Use `Alembic` when ORM is useful or for where its benefits outweight it's heavyness. Otherwise lean on (`yoyo-migrations`)[https://ollycope.com/software/yoyo/latest/] but ensure that the migration file naming starts with a timestamp that includes everything up to the second.
-
-use `uv venv` to set python up.
+- 4-space indentation.
+- Target Python 3.13 or newer and use its features: `match`, the `type` statement, PEP 695 generics, `X | None`.
+- Type-hint every function signature, attribute and module-level variable.
+- Run I/O-bound work concurrently with `asyncio`, or threads where a library has no async API.
+- Create the environment with `uv venv` and manage dependencies with `uv`. A `justfile` drives setup, tests, lint and every other project command.
+- Data classes are Pydantic models. AI code uses PydanticAI.
+- Tests live in `tests/`, outside the package, so the shipped package leaves them out.
+- Schema changes: Alembic when the project uses an ORM. Otherwise [yoyo-migrations](https://ollycope.com/software/yoyo/latest/), with file names that start with a timestamp to the second (`20261219141018_add_users.py`).
