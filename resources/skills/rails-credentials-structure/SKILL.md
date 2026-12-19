@@ -8,9 +8,9 @@ description: "List the keys in encrypted Rails credentials without printing a si
 `rails credentials:show` prints every secret into the transcript and the logs. Pipe it through a filter that parses the YAML and prints only hash keys. Values, list items and multi-line strings never reach the output. Run it from the app root, with the environment's key available:
 
 ```bash
-bin/rails credentials:show --environment production | ruby -ryaml -e '
+bin/rails credentials:show --environment production | ruby -ryaml -rdate -e '
   walk = ->(node, depth) { node.each { |key, value| puts "#{"  " * depth}#{key}:"; walk.(value, depth + 1) if value.is_a?(Hash) } if node.is_a?(Hash) }
-  walk.(YAML.safe_load($stdin.read, permitted_classes: [Symbol], aliases: true), 0)'
+  walk.(YAML.safe_load($stdin.read, permitted_classes: [Symbol, Date, Time], aliases: true), 0)'
 ```
 
 - Use `--environment development` or `staging` for those files, or drop the flag for `config/credentials.yml.enc`.
