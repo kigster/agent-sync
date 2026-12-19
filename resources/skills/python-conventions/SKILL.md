@@ -6,10 +6,10 @@ description: "Python conventions: modern Python 3.13+ with type hints everywhere
 # Python
 
 - 4-space indentation.
-- Target Python 3.13 or newer and use its features: `match`, the `type` statement, PEP 695 generics, `X | None`.
+- Target Python 3.13 or newer and use modern features: `match` and `X | None` (3.10), the `type` statement and PEP 695 generics (3.12).
 - Type-hint every function signature, attribute and module-level variable.
 - Run I/O-bound work concurrently with `asyncio`, or threads where a library has no async API.
 - Create the environment with `uv venv` and manage dependencies with `uv`. A `justfile` drives setup, tests, lint and every other project command.
 - Data classes are Pydantic models. AI code uses PydanticAI.
-- Tests live in `tests/`, outside the package, so the shipped package leaves them out.
+- Always write tests. They live in `tests/`, outside the package, so the shipped package leaves them out.
 - Schema changes: Alembic when the project uses an ORM. Otherwise [yoyo-migrations](https://ollycope.com/software/yoyo/latest/), with file names that start with a timestamp to the second (`20261219141018_add_users.py`).

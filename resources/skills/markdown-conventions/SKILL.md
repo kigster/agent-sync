@@ -11,9 +11,9 @@ description: "Markdown conventions, and the one way mdformat may be installed. U
 
 - Draw a Mermaid diagram wherever a picture explains faster: architecture, state flow, sequence, class or ER diagrams.
 
-- Typography is plain ASCII: straight double quotes (single quotes inside them), and a hyphen, comma or period where an em dash would go.
+- Use a regular dash, never an em dash. Use straight double quotes (single quotes inside them), never curly quotes. This holds in Markdown and in every other document, comment, commit message and command.
 
-- In a GitHub alert, put an empty `>` line between the label and the text:
+- Use admonitions (GitHub alerts) where appropriate. Put an empty `>` line between the label and the text:
 
   ```markdown
   > [!CAUTION]
