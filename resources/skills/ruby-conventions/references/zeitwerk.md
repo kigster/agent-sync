@@ -4,7 +4,7 @@
 
 ## Loaders
 
-A gem uses `Zeitwerk::Loader.for_gem` in its main file. A gem whose name has a dash (`acme-tool`, module `Acme::Tool`) uses `Zeitwerk::Loader.for_gem_extension(Acme)`.
+A gem uses `Zeitwerk::Loader.for_gem` in its main file. A gem whose name has a dash (`acme-tool`, module `Acme::Tool`) uses `Zeitwerk::Loader.for_gem_extension(Acme)`, which needs `Acme` already defined as a module (or required) before the call. If this gem owns `Acme`, write `module Acme; end` first.
 
 A project that is not a gem pushes its root directory:
 
@@ -40,11 +40,11 @@ Rails.autoloaders.each do |autoloader|
 end
 ```
 
-Rails eager-loads only in production, and ships `bin/rails zeitwerk:check`.
+Rails eager-loads in production, and in test when `config.eager_load` is on (`ENV["CI"].present?` in a generated app). It ships `bin/rails zeitwerk:check`.
 
 ## The compliance check
 
-A gem or plain project, in `spec/zeitwerk_spec.rb`. `force: true` runs it even when eager loading is off:
+A gem or plain project, in `spec/zeitwerk_spec.rb`. `force: true` also loads the directories excluded with `do_not_eager_load`, so the check covers them too:
 
 ```ruby
 RSpec.describe "Zeitwerk compliance" do

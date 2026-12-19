@@ -34,7 +34,7 @@ Result.new(id: 42, stored: true)
 
 ### State goes through accessors
 
-Assign `@ivar` once, in `initialize`; read it everywhere else through an `attr_reader`, `private` when internal. A misspelled reader raises `NoMethodError` at the call site; a misspelled `@ivar` is a silent `nil`. Exceptions: memoization (`@cache ||= ...`) and `Data`/`Struct` members.
+Assign `@ivar` once, in `initialize`; read **and write** state everywhere else through `attr_reader`, `attr_writer` or `attr_accessor`, `private` when internal. A misspelled reader raises `NoMethodError` at the call site; a misspelled `@ivar` is a silent `nil`. Exceptions: memoization (`@cache ||= ...`) and `Data`/`Struct` members.
 
 ```ruby
 class VersionBumper
@@ -108,7 +108,7 @@ Read [`references/zeitwerk.md`](references/zeitwerk.md) for a non-gem loader, Ra
 
 - The Rakefile is [`../ruby-cli-tools/assets/templates/base/Rakefile.erb`](../ruby-cli-tools/assets/templates/base/Rakefile.erb) with the ERB resolved: clean, permissions, build, local install, `rake doc`, tests as the default task. Use another only when asked.
 - Generate `CHANGELOG.md` with [github-changelog-generator](https://github.com/github-changelog-generator/github-changelog-generator).
-- Before a release, ask whether to bump the version, proposing the [SemVer](https://semver.org/) step: patch for fixes, minor for backwards-compatible features or a batch of PRs, major for anything incompatible, including a changed or removed CLI flag.
+- Before a release, ask whether to bump the version, proposing the [SemVer](https://semver.org/) step: patch for fixes, minor for backwards-compatible features or a batch of PRs, major for breaking changes, major refactors, or a changed or removed CLI flag.
 
 ## Running a multi-process app locally
 
