@@ -3,7 +3,7 @@ name: postgres-strict
 description: "Conventions and recipes for PG-strict PostgreSQL applications - OLTP holding money, PII, health records or anything with legal consequence. Covers logical deletes with deleted_at, partial indexes, immutable ledgers, trigger-based audit trails, row-level security and multi-tenancy, column encryption with pgcrypto, grants and least privilege, and the locking discipline (SELECT FOR UPDATE, SERIALIZABLE with retries, deadlock ordering, advisory locks) that money tables require. Use after the postgres-schema skill has classified the application or a specific table as PG-strict, or when the work involves RLS, CREATE POLICY, audit triggers, soft delete, deleted_at, tenant isolation, encryption at rest, or lost-update bugs."
 ---
 
-# PG-strict: Nothing Is Lost, Nothing Is Unwatched
+# PG-strict: nothing is lost, everything is audited
 
 > [!IMPORTANT]
 > **Read [`postgres-schema/references/core.md`](../postgres-schema/references/core.md) first.** It carries the class-independent rules - naming, primary keys, migration safety, timeouts, index mechanics, money, pooling, observability - and this skill does not repeat them. If you arrived here directly, invoke the `postgres-schema` skill and read its core reference before writing anything.

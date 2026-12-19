@@ -3,7 +3,7 @@ name: postgres-analytics
 description: "Conventions and recipes for PG-analytics PostgreSQL instances - warehouses and reporting databases with batch ingestion, few concurrent users and long-running queries. Covers declarative partitioning and partition pruning, retention by DROP PARTITION, materialized views and refresh strategy, COPY-based bulk loading, staging-table upserts, BRIN indexes, and the server settings (work_mem, maintenance_work_mem, statement_timeout, parallelism) that a warehouse needs and an OLTP database does not. Use after the postgres-schema skill has classified the instance as PG-analytics, or when the work involves PARTITION BY RANGE, CREATE MATERIALIZED VIEW, REFRESH CONCURRENTLY, COPY, pg_partman, BRIN, star schema or fact and dimension tables."
 ---
 
-# PG-analytics: Load It Fast, Query It Long, Drop It By Partition
+# PG-analytics: bulk load, long queries, drop by partition
 
 > [!IMPORTANT]
 > **Read [`postgres-schema/references/core.md`](../postgres-schema/references/core.md) first.** It carries the class-independent rules - naming, primary keys, migration safety, index mechanics, money, observability - and this skill does not repeat them. If you arrived here directly, invoke the `postgres-schema` skill and read its core reference before writing anything.
