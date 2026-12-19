@@ -3,24 +3,28 @@
 module Agent
   module Sync
     module CLI
-      # Builds this machine's agentic environment in three steps: assemble
-      # skills and plugins from the configuration, copy them into ~/.agents
-      # with every link resolved, then link ~/.agents into ~/.claude and every
-      # agent's instructions file to ~/.agents/AGENTS.md.
+      # Builds this machine's agentic environment from the personal profile in
+      # three steps: assemble skills and plugins from its configuration, copy
+      # them into ~/.agents with every link resolved, then link ~/.agents into
+      # ~/.claude and every agent's instructions file to ~/.agents/AGENTS.md.
+      #
+      # The profile is checked first, whatever the selection, so a missing
+      # profile or a configuration from an older version is refused before
+      # anything is installed or written.
       #
       # `--[no-]skills`, `--[no-]plugins` and `--[no-]agents-md` narrow the run
       # through a {Selection}, and each step runs only when the selection needs
-      # it: `--agents-md` alone fetches no source and installs no gem.
+      # it: `--agents-md` alone fetches no source and runs no installer.
       class Install < Command
-        desc "Install everything the configuration lists into ~/.agents, then link it into ~/.claude"
+        desc "Install everything the profile lists into ~/.agents, then link it into ~/.claude"
 
         option :dry_run, type: :boolean, default: false, aliases: ["-n"], desc: "Say what would happen, change nothing"
         option :overwrite, type: :boolean, default: false,
-                           desc: "Replace what is already in ~/.agents and repoint links that aim elsewhere"
-        option :refetch, type: :boolean, default: false, desc: "Wipe the cloned sources and clone every one again"
+                           desc: "Replace what differs in ~/.agents, saving edits under ~/.agents/.backups first; repoint links that aim elsewhere"
+        option :refetch, type: :boolean, default: false,
+                         desc: "Fetch every source again; each checkout is replaced only once its new one is complete"
         option :sources, type: :boolean, default: true, desc: "Assemble skills and plugins first (--no-sources copies what is there)"
         option :setup, type: :boolean, default: true, desc: "Link ~/.agents into ~/.claude afterwards"
-        option :gems, type: :boolean, default: true, desc: "Install the openlanes and agent-lock gems while linking"
         option :executables, type: :boolean, default: true,
                              desc: "Run agent, executable and command installers (claude, npx, curl)"
         # No default on the three selectors: absent (nil) means "no say", which
@@ -42,25 +46,36 @@ module Agent
         def call(**options)
           selection = Selection.from_flags(options)
           dry_run = options[:dry_run]
-          return if assemble?(options, selection) && assemble(dry_run:, refetch: options[:refetch],
-                                                              executables: options[:executables]) == :seeded
+          paths = paths(profile: options[:profile])
+          sources = Sources.new(paths:, reporter:)
+          sources.ready!
+          ui.warn("#{sources.config_label} has uncommitted changes; installing the working copy") if sources.modified?
+
+          if assemble?(options, selection)
+            reporter.say(reporter.paint("Assembling skills and plugins", 1))
+            sources.install(dry_run:, force: options[:refetch], executables: options[:executables])
+          else
+            sources.check
+          end
+          # Only once the configuration passed: a refused run writes nothing.
+          sources.sync_schema(dry_run:)
 
           copier = Copier.new(paths:, reporter:, dry_run:, force: options[:overwrite], selection:)
           copier.call
-          link(dry_run:, overwrite: options[:overwrite], gems: options[:gems], selection:, moves: copier.moves) if options[:setup]
+          link(paths:, dry_run:, overwrite: options[:overwrite], selection:, moves: copier.moves) if options[:setup]
           Copier::PathHint.new(paths:, reporter:).call if selection.include?(Selection::CORE)
         end
 
         private
 
+        # @param paths [Paths]
         # @param dry_run [Boolean]
         # @param overwrite [Boolean] repoint links that aim somewhere else
-        # @param gems [Boolean] install the gems agents rely on
         # @param selection [Selection]
         # @param moves [Copier::Moves] what the copy step moved or removed, see {Copier#moves}
         # @return [void]
-        def link(dry_run:, overwrite:, gems:, selection:, moves:)
-          Linker.new(paths:, reporter:, dry_run:, force: overwrite, runner: (Kernel if gems), selection:, moves:).call
+        def link(paths:, dry_run:, overwrite:, selection:, moves:)
+          Linker.new(paths:, reporter:, dry_run:, force: overwrite, selection:, moves:).call
         end
 
         # @param options [Hash{Symbol => Boolean, nil}]
@@ -68,15 +83,6 @@ module Agent
         # @return [Boolean] whether to fetch sources: only skills, plugins and
         #   the executables come from there, so AGENTS.md alone does not
         def assemble?(options, selection) = options[:sources] && selection.environment?
-
-        # @param dry_run [Boolean]
-        # @param refetch [Boolean]
-        # @param executables [Boolean]
-        # @return [Symbol] :installed, or :seeded when a first run only wrote a configuration to edit
-        def assemble(dry_run:, refetch:, executables:)
-          reporter.say(reporter.paint("Assembling skills and plugins", 1))
-          Sources.new(paths:, reporter:).install(dry_run:, force: refetch, executables:)
-        end
       end
     end
   end

@@ -9,17 +9,33 @@ module Agent
       # form of `cp -RL`. The sources build makes skills/ out of links into
       # .sources/, and a copy of those links would point back at a work dir
       # ~/.agents is meant to stop depending on.
+      #
+      # `.git` is left out at every depth: a source's repository metadata is
+      # not part of a skill, and {SafePath.tree!} never checked what is in it.
+      #
+      # The copy lands under a hidden scratch name beside its destination and
+      # is renamed into place only when complete, so a copy that fails halfway
+      # leaves the earlier one, or nothing, never a part that an agent loads.
       module Tree
         module_function
 
         # @param from [String] a file, a directory, or a link to either
-        # @param to [String] where its resolved contents land
+        # @param to [String] where its resolved contents land, replacing what is there
         # @return [void]
         # @raise [Error] when something cannot be read, a dangling link most often
         def copy(from, to)
-          copy_resolved(from, to)
+          FileUtils.mkdir_p(File.dirname(to))
+          scratch = SafePath.scratch_beside(to)
+          copy_resolved(from, scratch)
+          FileUtils.rm_rf(to)
+          File.rename(scratch, to)
+          scratch = nil
         rescue SystemCallError => e
           raise Error, "could not copy #{from}: #{e.message}"
+        ensure
+          # Interrupt included: a scratch left here would sit in a folder
+          # linked into ~/.claude.
+          FileUtils.rm_rf(scratch) if scratch
         end
 
         # @param from [String]
@@ -29,7 +45,7 @@ module Agent
           return copy_file(from, to) unless File.directory?(from)
 
           FileUtils.mkdir_p(to)
-          Dir.children(from).each { copy_resolved(File.join(from, it), File.join(to, it)) }
+          (Dir.children(from) - [".git"]).each { copy_resolved(File.join(from, it), File.join(to, it)) }
         end
 
         # The mode is set from the resolved file, so a script reached through a

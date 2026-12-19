@@ -14,7 +14,7 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
   it { expect(File).to be_symlink(File.join(agents, "config", "AGENTS.md")) }
 
   describe "when run with --no-setup" do
-    let(:flags) { "--no-sources --no-gems --no-setup" }
+    let(:flags) { "--no-sources --no-setup" }
 
     it { expect(File).to exist(File.join(agents, "skills", "tidy", "SKILL.md")) }
     it { expect(File).not_to exist(File.join(claude, "CLAUDE.md")) }
@@ -25,11 +25,11 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
 
     it { is_expected.to have_exit_status(0) }
     it { expect(File).not_to exist(agents) }
-    it { is_expected.to have_output(/would install gems/) }
+    it { is_expected.not_to have_output(/would install gems/) }
   end
 
   describe "when only skills are selected" do
-    let(:flags) { "--no-sources --no-gems --no-setup --skills" }
+    let(:flags) { "--no-sources --no-setup --skills" }
 
     it { is_expected.to have_exit_status(0) }
     it { expect(Dir).to exist(File.join(agents, "skills")) }
@@ -50,11 +50,114 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     it { expect(File.read(backup)).to eq("an old backup\n") }
   end
 
-  describe "when sources run and no configuration exists yet" do
-    let(:flags) { "--no-gems" }
+  # Issue #59: the profile lists every executable install puts on the
+  # machine; nothing is installed on the gem's own say.
+  describe "a profile that lists no executables" do
+    let(:flags) { "" }
+    let(:profile_config) { "executables: []\nsources: []\n" }
 
     it { is_expected.to have_exit_status(0) }
-    it { expect(File).to exist(File.join(work, "configuration.yml")) }
+    # Whole words only: a checkout path such as /home/ci/openlanes/ is not an install.
+    it { is_expected.not_to have_output(%r{gem install|(?<![\w/.-])(?:openlanes|agent-lock)(?![\w/.-])}) }
+  end
+
+  describe "a profile that lists an executable" do
+    let(:flags) { "" }
+    let(:marker) { File.join(home, "installed") }
+    let(:profile_config) { "executables:\n  - name: sample-tool\n    exists: \"false\"\n    installer: touch #{marker}\nsources: []\n" }
+
+    it { is_expected.to have_exit_status(0) }
+    it("runs its installer") { expect(File).to exist(marker) }
+  end
+
+  # install asks nothing, so it takes no -y: a flag that did nothing read as
+  # a way past the profile checks.
+  describe "with -y" do
+    let(:flags) { "--no-sources -y" }
+
+    it { is_expected.not_to have_exit_status(0) }
     it { expect(File).not_to exist(agents) }
+  end
+
+  # The schema beside the configuration is the gem's, kept current by every
+  # install, so an editor never checks a profile against an older release.
+  describe "a profile whose schema copy is out of date" do
+    let(:schema_copy) { File.join(home, ".config", "agent-sync", "profile", "config", "configuration.schema.json") }
+    let(:existing) { { ".config/agent-sync/profile/config/configuration.schema.json" => "{}\n" } }
+
+    it { expect(File.read(schema_copy)).to eq(File.read(Agent::Sync::Paths.default.config_schema)) }
+
+    describe "under a dry run" do
+      let(:flags) { "--no-sources --dry-run" }
+
+      it { expect(File.read(schema_copy)).to eq("{}\n") }
+    end
+  end
+
+  # Every refusal comes before any side effect, the schema copy included.
+  [["when the configuration is refused", ""], ["when the configuration is refused, without sources", "--no-sources"]].each do |label, run_flags|
+    describe label do
+      let(:flags) { run_flags }
+      let(:profile_config) { "sources:\n  - name: x\n" }
+      let(:schema_copy) { File.join(home, ".config", "agent-sync", "profile", "config", "configuration.schema.json") }
+
+      it { is_expected.not_to have_exit_status(0) }
+      it { expect(File).not_to exist(schema_copy) }
+    end
+  end
+
+  describe "the profile's instructions and context" do
+    let(:existing) do
+      { ".config/agent-sync/profile/config/AGENTS.md" => "# Personal\n\n## Pets\n\ncats\n",
+        ".config/agent-sync/profile/context/about-me.md" => "# About\n" }
+    end
+
+    it { expect(File.read(File.join(agents, "AGENTS.md"))).to start_with(File.read(Agent::Sync::Paths.default.agents_md_source).rstrip) }
+    it { expect(File.read(File.join(agents, "AGENTS.md"))).to end_with("# Personal\n\n## Pets\n\ncats\n") }
+    it { expect(File.read(File.join(agents, "context", "about-me.md"))).to eq("# About\n") }
+  end
+
+  # Nothing may happen before the profile is known good: not an installer,
+  # not a directory, not a link.
+  [["no profile", ""], ["no profile, under a dry run", "--dry-run"], ["no profile, without sources", "--no-sources"]].each do |label, run_flags|
+    describe "with #{label}" do
+      let(:profile_config) { nil }
+      let(:flags) { run_flags }
+
+      it { is_expected.to have_exit_status(78) }
+      it { is_expected.to have_output(%r{no profile at ~/\.config/agent-sync/profile; run `agent-sync generate`}) }
+      it { expect(File).not_to exist(agents) }
+      it { expect(File).not_to exist(claude) }
+      it { expect(File).not_to exist(File.join(home, "AGENTS.md")) }
+      it { expect(Dir.children(work)).to contain_exactly("skills", "plugins") }
+    end
+  end
+
+  describe "with only a configuration from an older version" do
+    let(:profile_config) { nil }
+    let(:legacy) { File.join(home, ".local", "config", "openlanes-configuration.yml") }
+    let(:existing) { { ".local/config/openlanes-configuration.yml" => "sources: []\n" } }
+    let(:flags) { "" }
+
+    it { is_expected.to have_exit_status(78) }
+    it { is_expected.to have_output(/only a configuration from an older version/) }
+    it { is_expected.to have_output(/agent-sync generate --flow minimal/) }
+    it { expect(File.read(legacy)).to eq("sources: []\n") }
+    it { expect(File).not_to exist(agents) }
+    it { expect(File).not_to exist(File.join(home, ".config", "agent-sync")) }
+  end
+
+  describe "with --profile somewhere else" do
+    let(:profile_config) { nil }
+    let(:elsewhere) { expand_path("elsewhere") }
+    let(:existing) do
+      { "../elsewhere/.nsync.yml" => "schema_version: 1\ntype: personal-profile\n",
+        "../elsewhere/config/configuration.yml" => "sources: []\n",
+        "../elsewhere/config/AGENTS.md" => "# From elsewhere\n" }
+    end
+    let(:flags) { "--no-sources --profile #{File.join(expand_path("."), "elsewhere")}" }
+
+    it { is_expected.to have_exit_status(0) }
+    it { expect(File.read(File.join(agents, "AGENTS.md"))).to end_with("# From elsewhere\n") }
   end
 end

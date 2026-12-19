@@ -29,7 +29,7 @@ RSpec.describe Agent::Sync::Paths do
   its(:skills_source) { is_expected.to end_with("resources/skills") }
   its(:example_config) { is_expected.to be_an_existing_file }
   its(:config_schema) { is_expected.to be_an_existing_file }
-  its(:config_file) { is_expected.to eq(paths.home_config) }
+  its(:config_file) { is_expected.to eq(File.join(paths.profile, "config", "configuration.yml")) }
 
   describe "when the environment overrides every directory" do
     let(:env) do
@@ -64,20 +64,34 @@ RSpec.describe Agent::Sync::Paths do
     its(:config_home) { is_expected.to eq("/home/alan/.config") }
   end
 
-  describe "when only the legacy home configuration exists" do
-    let!(:legacy) { File.join(home, ".openlanes-configuration.yml").tap { File.write(it, "sources: []\n") } }
+  describe "the configurations older versions read" do
+    subject(:legacy) { paths.legacy_configs }
 
-    its(:config_file) { is_expected.to eq(legacy) }
+    it do
+      expect(legacy).to eq([File.join(home, ".local", "config", "openlanes-configuration.yml"),
+                            File.join(home, ".openlanes-configuration.yml"),
+                            File.join(home, ".local", "share", "agent-sync", "configuration.yml")])
+    end
   end
 
-  describe "when only the work-dir configuration exists" do
-    let!(:fallback) do
-      File.join(home, ".local", "share", "agent-sync", "configuration.yml").tap do |file|
-        FileUtils.mkdir_p(File.dirname(file))
-        File.write(file, "sources: []\n")
-      end
+  describe "the profile" do
+    its(:profile) { is_expected.to eq(File.join(home, ".config", "agent-sync", "profile")) }
+    its(:marker) { is_expected.to eq(File.join(paths.profile, ".nsync.yml")) }
+    its(:additions) { is_expected.to eq(File.join(paths.profile, "config", "AGENTS.md")) }
+    its(:context) { is_expected.to eq(File.join(paths.profile, "context")) }
+    its(:profile_template) { is_expected.to end_with("resources/profile") }
+    its(:default_profile?) { is_expected.to be(true) }
+
+    describe "when XDG_CONFIG_HOME moves it" do
+      let(:env) { { "XDG_CONFIG_HOME" => "/xdg" } }
+
+      its(:profile) { is_expected.to eq("/xdg/agent-sync/profile") }
     end
 
-    its(:config_file) { is_expected.to eq(fallback) }
+    describe "when it is somewhere else" do
+      subject(:paths) { described_class.default(env:, home:).with(profile: "/elsewhere") }
+
+      its(:default_profile?) { is_expected.to be(false) }
+    end
   end
 end

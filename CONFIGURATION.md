@@ -1,30 +1,34 @@
 # Configuring agent-sync
 
-One YAML file decides what `agent-sync install` puts on this machine: which coding agents, which other executables, and which skills and plugins, from where. This document covers every key.
+One YAML file in your personal profile decides what `agent-sync install` puts on this machine: which coding agents, which other executables, and which skills and plugins, from where. This document covers every key.
 
 > [!WARNING]
-> `install` runs the commands this file names: vendor installers (often `curl … | sh`), `npx`, `git clone`. Read every line before you run it, and back up `~/.claude` and `~/.agents` if you are unsure. agent-sync never replaces a real file or directory, but the installers you list may.
+> `install` runs the commands this file names: vendor installers (often `curl … | sh`), `npx`, `git clone`. Read every line before you run it, and back up `~/.claude` and `~/.agents` if you are unsure. agent-sync never deletes anything it did not copy without saving it first, but the installers you list may.
 
 ## Where the file lives
 
-The first of these that exists is the configuration:
+The configuration is `config/configuration.yml` inside the profile, a private git repository at `${XDG_CONFIG_HOME:-~/.config}/agent-sync/profile`. Every command takes `--profile DIR` to read another. The profile root may be a symbolic link; the files agent-sync reads inside it may not.
 
-1. `~/.local/config/openlanes-configuration.yml`, which `agent-sync config install` creates
-1. `~/.openlanes-configuration.yml`
-1. `~/.local/share/agent-sync/configuration.yml`, which a first `install` seeds from the example when neither home file exists. It then stops, so you can read the file before anything is installed.
+A directory is a profile only when its `.nsync.yml` says so:
+
+```yaml
+schema_version: 1
+type: personal-profile
+```
+
+Without a profile, `install` stops before it installs, copies or links anything, and names `agent-sync generate`. Earlier versions read `~/.local/config/openlanes-configuration.yml`, `~/.openlanes-configuration.yml` or `~/.local/share/agent-sync/configuration.yml`; this one reads none of them. When only one of those exists, `install` prints the steps to move it into a profile and leaves the file as it is.
 
 ```bash
-agent-sync config install              # copy the example, and its JSON schema, to ~/.local/config/
-agent-sync config install --overwrite  # start over; the old file is backed up to a temp directory first
-agent-sync config edit                 # open it in $EDITOR, then validate what you saved
-agent-sync config validate             # check the file in use against configuration.schema.json
+agent-sync generate                    # create a profile; see the README for its flows
+agent-sync config edit                 # open the profile's configuration in $EDITOR, then validate it
+agent-sync config validate             # check the profile's configuration with both validators
 agent-sync config validate other.yml   # check any other file
-agent-sync examples                    # print the example, which is the configuration the author uses
+agent-sync examples                    # print the example a curated profile starts with
 ```
 
 The example is [`resources/configuration.example.yml`](resources/configuration.example.yml) and the schema is [`resources/configuration.schema.json`](resources/configuration.schema.json) (JSON Schema 2020-12). Editors with the YAML language server read the schema and complete keys as you type.
 
-Validation happens twice, and the two agree: `config validate` checks the schema, and `install` checks the same rules in Ruby, with messages that name the key and suggest the one you probably meant.
+Validation happens twice, and the two agree: the JSON schema, and the same rules in Ruby, with messages that name the key and suggest the one you probably meant. `config validate` and `generate` run both; `install` runs the Ruby checks.
 
 ## What install does with it
 
@@ -43,10 +47,10 @@ flowchart LR
 ```
 
 1. Installs every missing entry under `agents:`, then under `executables:`. Binaries come first because a source may need one: `bt setup skills` cannot run without `bt`.
-1. Clones or updates every source into `~/.local/share/agent-sync/.sources/<name>`, or runs its command there, and builds `skills/` and `plugins/` beside it, together with the skills the gem ships.
-1. Copies the result into `~/.agents` as real files, with the gem's `AGENTS.md` at `~/.agents/AGENTS.md`, then links `~/.agents` into `~/.claude` and every agent's instructions file (`~/AGENTS.md`, `~/.claude/CLAUDE.md`, Codex, Amp, opencode) to that `AGENTS.md`.
+1. Clones or updates every source into `~/.local/share/agent-sync/.sources/<name>`, or runs its command there, and builds `skills/` and `plugins/` beside it. A `bundled` or `local` source is read in place.
+1. Copies the result into `~/.agents` as real files, with `AGENTS.md` (the gem's generic text, then the profile's `config/AGENTS.md`) at `~/.agents/AGENTS.md` and the profile's `context/` at `~/.agents/context`, then links `~/.agents` into `~/.claude` and every agent's instructions file (`~/AGENTS.md`, `~/.claude/CLAUDE.md`, Codex, Amp, opencode) to that `AGENTS.md`.
 
-`agent-sync install --no-executables` skips step 1 and every source command. `--skills`, `--plugins` and `--agents-md` narrow a run to those parts, and `--no-skills` and the like leave a part out; `install --agents-md` alone reads no configuration: it needs only the copy and the links. The README's "Choosing what to install" has the table. `agent-sync refresh` pulls every source and relinks without running any installer. `agent-sync install --refetch` wipes `.sources` and clones everything again, which is the answer to "these skills went stale and I cannot tell where they came from."
+`agent-sync install --no-executables` skips step 1 and every source command. `--skills`, `--plugins` and `--agents-md` narrow a run to those parts, and `--no-skills` and the like leave a part out; `install --agents-md` alone fetches no source and runs no installer, but still needs a valid profile. The README's "Choosing what to install" has the table. `agent-sync refresh` pulls every source and relinks without running any installer. `agent-sync install --refetch` fetches every source again, each into a scratch directory that replaces the old checkout only when the fetch succeeds, which is the answer to "these skills went stale and I cannot tell where they came from."
 
 ## Top-level keys
 
@@ -88,7 +92,7 @@ The `agents:` list is also what a source's `agents:` and `exclude_agents:` are m
 
 ## `sources:`
 
-Every source has a `name` and a `type`:
+Every source has a `name` and a `type`. A name is letters, digits, `.`, `_` and `-`, starts with a letter, digit or `_`, and is unique ignoring case; `manifest.json` is taken. `path:` and `local:` are relative paths with no `.` or `..` parts and no backslashes.
 
 | Type        | What it installs                                                                                                                           |
 | :---------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -97,6 +101,30 @@ Every source has a `name` and a `type`:
 | `plugins`   | Clones `repo`. Every directory under `path` becomes its own bundle, which is the shape of a marketplace repository.                        |
 | `command`   | No repository. Runs `install:`, then installs the skills and bundles it wrote.                                                             |
 | `framework` | No repository. Runs `install:`, and adopts nothing: the framework puts its files wherever it likes.                                        |
+
+### The gem's skills: `bundled: true`
+
+```yaml
+- name: bundled
+  type: skills
+  bundled: true
+  exclude_skills: /\Apython-conventions\z/
+```
+
+The skills that ship inside the gem, read from where the gem is installed. Leave the source out to install none of them. It takes the filters and agent keys, and nothing else: no `repo`, `path`, `install` or `adopt`.
+
+### The profile's own: `local:`
+
+```yaml
+- name: private-skills
+  type: skills
+  local: src/skills
+- name: private-plugins
+  type: plugins
+  local: src/plugins
+```
+
+Skills and plugin bundles you keep in the profile itself. The path must be under `src/`; anything else is refused. `type` is `skills`, `plugin` or `plugins`, and the directory is read in place, so an edit there reaches the next `install` without a commit. A local skill with the same name as one from another source wins, and `install` says so. A link inside the directory that leads out of it is refused.
 
 ### Repository sources: `skills`, `plugin`, `plugins`
 
@@ -123,7 +151,8 @@ Every source has a `name` and a `type`:
 
 - **No shell.** The line is split into words and run directly, so a stray quote or `$HOME` means nothing, and pipes and redirects do not work. Put those in a script and call the script.
 - **It runs inside `.sources/<name>`,** which is first made a git repository of its own, so an installer with a `--local` flag configures that directory rather than walking up into something else.
-- **It runs once.** A command whose directory already exists is left alone, because `npx` re-downloads on every run. `install --refetch` wipes `.sources`, which runs it again.
+- **It runs once.** A command whose directory already exists is left alone, because `npx` re-downloads on every run. `install --refetch` runs it again.
+- **Only a run that succeeds counts.** The command runs in a scratch directory, which becomes `.sources/<name>` only when it exits 0. A command that fails halfway leaves nothing behind and runs again next time.
 - **What it wrote is installed like a clone.** Skills and bundles under `.claude/` or `.agents/` in that directory go into `skills/` and `plugins/`. `path` narrows that to one directory, and `adopt:` takes only skills or only plugins.
 
 > [!WARNING]
@@ -139,7 +168,7 @@ Every source has a `name` and a `type`:
 
 A framework is a command that installs more than skills or plugins: a whole agent distribution, a set of hooks, files across `~/.agents`. It runs the way a command source does (no shell, inside `.sources/<name>`, once until `--refetch`), but agent-sync adopts nothing from it and so prunes nothing either. `repo`, `path`, `adopt` and the filters are refused on a framework. agent-sync gives the fewest guarantees about this type: what the command does is between you and its author.
 
-[firstmate](https://github.com/kunchenguid/firstmate) has no installer: the clone is the distribution, and you start your agent from inside it (`~/.local/share/agent-sync/.sources/firstmate/firstmate`). It ships projects through [no-mistakes](https://github.com/kunchenguid/no-mistakes), which the example lists under `executables:`.
+[firstmate](https://github.com/kunchenguid/firstmate) has no installer: the clone is the distribution, and you start your agent from inside it (`~/.local/share/agent-sync/.sources/firstmate/firstmate`). It ships projects through [no-mistakes](https://github.com/kunchenguid/no-mistakes); list that under `executables:` to have it installed.
 
 ## Narrowing a source
 
@@ -155,7 +184,7 @@ A framework is a command that installs more than skills or plugins: a whole agen
 - **Matched against the installed name**, the `skills/<name>` or `plugins/<name>` you would look for, not the path inside the source.
 - **Both keys of a pair may be set, and order decides.** Rules apply top to bottom, the last match wins, and a name nothing matches gets the opposite of the first rule. `include_plugins: /.*/` followed by `exclude_plugins: /\Aruby-lsp\z/` takes every bundle but that one.
 - **Neither pair reaches inside a bundle.** The skills pair decides which skills fan out into `skills/`; the plugins pair decides which bundles are copied. A bundle stays whole.
-- **Tightening a filter takes things back.** The next run removes what it installed last time and no longer installs, and the link step sweeps the dangling links out of `~/.claude/skills`. `skills/` converges on what the file says.
+- **Tightening a filter or removing a source takes things back.** The next run removes what it installed last time and no longer installs, from the work directory and from `~/.agents`, and the link step sweeps the dangling links out of `~/.claude/skills`. A removed source's checkout under `.sources` goes too. A copy in `~/.agents` edited after agent-sync made it, and anything agent-sync did not make, is left alone and reported.
 
 ## Saying which agents a source is for
 

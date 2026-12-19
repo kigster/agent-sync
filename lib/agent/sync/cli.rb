@@ -27,6 +27,7 @@ module Agent
         end
       end
 
+      register "generate", Generate
       register "install", Install
       register "refresh", Refresh
       register "list", List
@@ -34,7 +35,6 @@ module Agent
       register "executables", Executables
       register "examples", Examples
       register "config" do |config|
-        config.register "install", Config::Install
         config.register "edit", Config::Edit
         config.register "validate", Config::Validate
       end

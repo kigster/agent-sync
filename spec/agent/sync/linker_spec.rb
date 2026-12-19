@@ -10,7 +10,7 @@ require "tmpdir"
 RSpec.describe Agent::Sync::Linker do
   subject(:summary) { linker.call }
 
-  let(:linker) { described_class.new(paths:, reporter:, dry_run:, force:, runner:, selection:) }
+  let(:linker) { described_class.new(paths:, reporter:, dry_run:, force:, selection:) }
   let(:home) { Dir.mktmpdir("linker-home") }
   let(:paths) do
     Agent::Sync::Paths.new(resources: home, work: home, agents: at(".agents"), claude: at(".claude"), home:)
@@ -19,7 +19,6 @@ RSpec.describe Agent::Sync::Linker do
   let(:reporter) { Agent::Sync::Reporter.new(err:, color: false) }
   let(:dry_run) { false }
   let(:force) { false }
-  let(:runner) { class_double(Kernel, system: true) }
   let(:selection) { Agent::Sync::Selection.everything }
   let(:today) { Date.today.iso8601 }
   let(:output) { err.string }
@@ -139,21 +138,6 @@ RSpec.describe Agent::Sync::Linker do
     it { is_expected.to have_attributes(linked: 12, pruned: 1, conflicts: 0) }
   end
 
-  describe "the gems it installs" do
-    before { linker.call }
-
-    it { expect(runner).to have_received(:system).with("gem", "install", "openlanes", "-N") }
-    it { expect(runner).to have_received(:system).with("gem", "install", "agent-lock", "-N") }
-
-    describe "when an install fails" do
-      subject { output }
-
-      let(:runner) { class_double(Kernel, system: false) }
-
-      it { is_expected.to include("gem install openlanes failed, continuing") }
-    end
-  end
-
   describe "when ~/AGENTS.md is a real file" do
     let(:files) { super().merge("AGENTS.md" => "my own instructions\n") }
 
@@ -206,7 +190,6 @@ RSpec.describe Agent::Sync::Linker do
       it { expect(Dir.glob(at("AGENTS.md.backup.on.*"))).to be_empty }
       it { expect(File.exist?(at(".claude"))).to be(false) }
       it { expect(output).to include("was a real file").and include("dry run, nothing will be written") }
-      it { expect(runner).not_to have_received(:system) }
     end
   end
 
@@ -438,11 +421,6 @@ RSpec.describe Agent::Sync::Linker do
 
     it { is_expected.to have_attributes(linked: 7, skipped: 0, conflicts: 0) }
     it { expect { linker.call }.not_to(change { File.exist?(at(".claude/skills")) }) }
-
-    it "installs no gems" do
-      linker.call
-      expect(runner).not_to have_received(:system)
-    end
   end
 
   describe "when only skills are selected" do

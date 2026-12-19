@@ -22,6 +22,10 @@ module Agent
       #   @return [String] one of {Vocabulary::TYPES}
       # @!attribute [r] repo
       #   @return [String, nil] what to clone; nil for a command or framework source
+      # @!attribute [r] local
+      #   @return [String, nil] a directory under the profile's src/ it is read from in place
+      # @!attribute [r] bundled
+      #   @return [Boolean, nil] true for the skills the gem ships
       # @!attribute [r] path
       #   @return [String, nil] the directory inside the clone it installs from
       # @!attribute [r] install
@@ -36,7 +40,7 @@ module Agent
       #   @return [Array<String>, nil] the only agents it is for
       # @!attribute [r] exclude_agents
       #   @return [Array<String>, nil] the agents it is not for
-      Source = Data.define(:name, :type, :repo, :path, :install, :adopt,
+      Source = Data.define(:name, :type, :repo, :local, :bundled, :path, :install, :adopt,
                            :skill_filters, :plugin_filters, :agents, :exclude_agents) do
         # @param hash [Hash] the raw YAML entry
         # @return [Source]

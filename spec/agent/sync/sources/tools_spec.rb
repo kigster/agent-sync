@@ -6,7 +6,7 @@ require_relative "sandbox"
 # suite has one on PATH, and none has an executable called
 # `definitely-not-an-agent`, so neither case needs PATH rearranged under it.
 RSpec.describe Agent::Sync::Sources, "#tools" do
-  subject(:sources) { described_class.new(paths:, reporter:, runner:, input:) }
+  subject(:sources) { described_class.new(paths:, reporter:, runner:) }
 
   include_context "with a sources sandbox"
 
@@ -181,7 +181,7 @@ RSpec.describe Agent::Sync::Sources, "#tools" do
   describe "with no configuration at all" do
     let(:config) { nil }
 
-    it { expect { sources.tools("agents") }.to raise_error(Agent::Sync::ConfigError, /no configuration .*agent-sync config install/) }
+    it { expect { sources.tools("agents") }.to raise_error(Agent::Sync::ConfigError, /no profile .*agent-sync generate/) }
 
     it "seeds nothing, even for a report" do
       expect { sources.tools("agents", "install", dry_run: true) }.to raise_error(Agent::Sync::ConfigError)
@@ -209,7 +209,7 @@ RSpec.describe Agent::Sync::Sources, "#tools" do
 
       before { sources.tools("executables") }
 
-      it { expect(output).to include("no executables: block in ~/.local/share/agent-sync/configuration.yml") }
+      it { expect(output).to include("no executables: block in ~/.config/agent-sync/profile/config/configuration.yml") }
     end
 
     describe "when the name is not on the list" do
@@ -240,7 +240,7 @@ RSpec.describe Agent::Sync::Sources, "#tools" do
 
     before { sources.install }
 
-    it("installs agents, then executables, then the sources") { expect(output).to match(%r{AGENT-RAN.*EXE-RAN.*resources/skills}m) }
+    it("installs agents, then executables, then the sources") { expect(output).to match(/AGENT-RAN.*EXE-RAN.*Done/m) }
 
     describe "when an entry is already here" do
       let(:config) { { "agents" => [{ "name" => "sh", "installer" => "echo SHOULD-NOT-RUN", "update" => "echo NOR-THIS" }], "sources" => [] } }

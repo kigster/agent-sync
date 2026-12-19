@@ -1,6 +1,6 @@
 ---
 name: markdown-conventions
-description: "Konstantin's Markdown conventions, and the one way mdformat may be installed. Use when writing, formatting or reformatting Markdown, and whenever mdformat is about to be installed or run: a Homebrew mdformat cannot see its own plugins and must be uninstalled on sight."
+description: "Markdown conventions, and the one way mdformat may be installed. Use when writing, formatting or reformatting Markdown, and whenever mdformat is about to be installed or run: a Homebrew mdformat cannot see its own plugins and must be uninstalled on sight."
 ---
 
 # Markdown

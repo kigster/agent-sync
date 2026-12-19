@@ -14,10 +14,11 @@ module Agent
     # longer shows up in ~/.claude until this runs again, because an installed
     # tree that keeps working when its source moves is worth a copy step.
     #
-    # A folder already in ~/.agents is compared item by item: a skill, command
-    # or bundle not there yet is copied in, one that is there is left alone and
-    # only counted. So a new skill arrives without --overwrite, and an edited
-    # one still needs it.
+    # A folder already in ~/.agents is compared item by item: an item not there
+    # yet is copied in, one agent-sync copied and nobody edited follows its
+    # source, and anything else is left alone and reported. So a new or
+    # updated skill arrives without --overwrite, and an edited one still needs
+    # it, which saves the edit under ~/.agents/.backups first.
     #
     # @example
     #   Agent::Sync::Copier.new(paths: Agent::Sync::Paths.default, reporter: Agent::Sync::Reporter.new).call
@@ -34,7 +35,6 @@ module Agent
         @force = force
         @selection = selection
         @preflight = Preflight.new(paths:, reporter:, dry_run:, force:, selection:)
-        @placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:)
         @carryover = Carryover.new(paths:, reporter:, dry_run:, force:)
       end
 
@@ -46,10 +46,16 @@ module Agent
         preflight.require_built!
         header
         preflight.release_link!
+        table = Table.for(paths)
+        provenance = Provenance.load(paths.agents, labels: table.map(&:label))
         FileUtils.mkdir_p(paths.agents) unless dry_run
-        summary = carry_over + Table.for(paths).select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
+        placer = Placer.new(agents: paths.agents, reporter:, dry_run:, force:, provenance:)
+        summary = carry_over + table.select { selection.include?(it.part) }.sum(Summary.zero) { placer.call(it) }
         footer(summary)
         summary
+      ensure
+        # What was copied before an error is recorded all the same.
+        provenance.save if provenance && !dry_run
       end
 
       # The link step needs these on a dry run, where nothing has moved: a
@@ -79,9 +85,6 @@ module Agent
       # @return [Preflight] the checks that can stop the run before it copies
       attr_reader :preflight
 
-      # @return [Placer] what installs one row
-      attr_reader :placer
-
       # @return [Carryover] what moves AGENTS.md from where installs before 3.1 put it
       attr_reader :carryover
 
@@ -105,7 +108,8 @@ module Agent
         return unless summary.kept_anything? && !force
 
         reporter.say
-        reporter.say("  #{reporter.paint("Nothing already installed was replaced. Re-run with --overwrite to update.", 33)}")
+        reporter.say("  #{reporter.paint("Edited or hand-made items were left alone. Re-run with --overwrite to replace them; " \
+                                         "the old ones go to ~/.agents/.backups.", 33)}")
       end
     end
   end

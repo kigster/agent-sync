@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "tmpdir"
 
 module Agent
   module Sync
@@ -23,11 +24,65 @@ module Agent
           @executables = executables
         end
 
+        # A clone already in staging is updated in place with `git pull`, and
+        # a command that has run is left alone. Everything else that runs, a
+        # new clone, a command that has not run yet, and everything under
+        # `--refetch`, runs in a scratch directory beside staging and is moved
+        # into place only once it succeeds. So a clone or command that fails
+        # halfway leaves no partial output that a later run would read as
+        # installed, and the previous checkout stays until its replacement
+        # exists.
+        #
         # @param checkout [Checkout]
+        # @param refetch [Boolean] fetch again even when a checkout is there
         # @return [Boolean] whether this source is ready to install from
-        def fetch(checkout) = checkout.source.runs? ? run_command(checkout) : current_clone?(checkout)
+        def fetch(checkout, refetch: false)
+          return retrieve(checkout) if in_place?(checkout, refetch)
+
+          FileUtils.mkdir_p(checkout.staging)
+          Dir.mktmpdir(".fetch-", checkout.staging) do |scratch|
+            candidate = checkout.with(staging: scratch)
+            next false unless retrieve(candidate)
+
+            publish(candidate.dir, checkout.dir)
+            true
+          end
+        end
 
         private
+
+        # @param checkout [Checkout]
+        # @param refetch [Boolean]
+        # @return [Boolean] whether the source can be fetched where it is:
+        #   nothing will run (a dry run, a command under --no-executables, a
+        #   command that has already run), or it is a clone to pull
+        def in_place?(checkout, refetch)
+          return true if dry_run || (checkout.source.runs? && !executables)
+          return false if refetch || !File.directory?(checkout.dir)
+
+          !checkout.source.runs? || checkout.ran?
+        end
+
+        # @param checkout [Checkout]
+        # @return [Boolean]
+        def retrieve(checkout) = checkout.source.runs? ? run_command(checkout) : current_clone?(checkout)
+
+        # Moves a complete fetch into place. The checkout it replaces is moved
+        # aside first and removed only once the new one is there; if the move
+        # fails, the old one goes back.
+        #
+        # @param candidate [String] the finished fetch, in scratch
+        # @param dest [String] the source's directory in staging
+        # @return [void]
+        def publish(candidate, dest)
+          aside = BackupName.free(dest) if File.exist?(dest)
+          File.rename(dest, aside) if aside
+          File.rename(candidate, dest)
+          FileUtils.rm_rf(aside) if aside
+        rescue SystemCallError
+          File.rename(aside, dest) if aside && File.exist?(aside) && !File.exist?(dest)
+          raise
+        end
 
         # @return [Reporter]
         attr_reader :reporter
@@ -58,17 +113,18 @@ module Agent
             return true if dry_run
 
             FileUtils.mkdir_p(File.dirname(checkout.dir))
-            git_succeeds?("clone", "--quiet", checkout.source.repo, checkout.dir, name:, verb: "clone")
+            git_succeeds?("clone", "--quiet", "--", checkout.source.repo, checkout.dir, name:, verb: "clone")
           end
         end
 
-        # @param args [Array<String>] argv after `git`
+        # Takes argv after `git` as its positional arguments.
+        #
         # @param name [String] source name, for the failure message
         # @param verb [String] "pull" or "clone", for the failure message
         # @return [Boolean]
         def git_succeeds?(*, name:, verb:)
           _out, err, status = runner.capture("git", *)
-          reporter.bad("#{name}: git #{verb} failed — #{err.lines.first&.strip}") unless status.success?
+          reporter.bad("#{name}: git #{verb} failed: #{err.lines.first&.strip}") unless status.success?
           status.success?
         end
 
@@ -77,9 +133,9 @@ module Agent
         #
         # It runs once. `npx` re-downloads its package on every invocation and
         # an install is something people run several times a day, so a source
-        # whose output is already sitting in staging is left alone. `-f` wipes
-        # staging before any of this happens, which is what makes it the way
-        # to run the command again.
+        # whose output is already sitting in staging is left alone.
+        # `--refetch` runs it again, into scratch, and replaces the old output
+        # only when the new run succeeds.
         #
         # The command runs with its working directory inside staging, which is
         # the whole reason this stays inside the model the rest of the
@@ -92,7 +148,7 @@ module Agent
         def run_command(checkout)
           source = checkout.source
           if checkout.ran?
-            reporter.note("#{source.name}: already installed — `-f` runs it again")
+            reporter.note("#{source.name}: already installed — `--refetch` runs it again")
             return true
           end
 
@@ -122,27 +178,10 @@ module Agent
           return true if status.success?
 
           reporter.bad("#{source.name}: #{argv.first} exited #{status.exitstatus}#{said(stderr, stdout)}")
-          forget(checkout)
           false
         rescue Errno::ENOENT
           reporter.bad("#{source.name}: #{argv.first} is not on PATH")
-          forget(checkout)
           false
-        end
-
-        # A framework's directory existing is what says it has run (see
-        # {Checkout#ran?}), so a failed run takes the directory away again, or
-        # the next install would report it installed and never retry. Nothing
-        # is lost: the directory did not exist before this run made it, since
-        # a framework whose directory exists is not run at all.
-        #
-        # A command source needs none of this: it counts as run only once it
-        # has written something to adopt.
-        #
-        # @param checkout [Checkout]
-        # @return [void]
-        def forget(checkout)
-          FileUtils.rm_rf(checkout.dir) if checkout.source.framework?
         end
 
         # An installer with a --local flag finds "the current repo" by walking

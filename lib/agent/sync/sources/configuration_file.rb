@@ -1,76 +1,95 @@
 # frozen_string_literal: true
 
 require "fileutils"
-require "shellwords"
+require "json"
+require "yaml"
 
 module Agent
   module Sync
     class Sources
-      # Which configuration file a run reads, and what a first run does when
-      # there is none.
+      # The profile's configuration, found and checked before anything reads it.
       #
-      # The first of {Paths#config_candidates} that exists wins. The two under
-      # $HOME outlive any one work directory; the work directory's own
-      # `configuration.yml` is the fallback, and the only one a first run
-      # seeds.
+      # A profile is a directory with a marker, `.nsync.yml`, and a
+      # `config/configuration.yml`. Nothing else is read: a configuration in
+      # one of the places versions before the profile used is named in the
+      # refusal and left exactly as it is, because quietly installing from a
+      # file the profile was meant to replace is how two machines drift apart.
+      # Every refusal here happens before any installer runs or any file is
+      # written.
       class ConfigurationFile
+        # @return [Hash{String => Object}] what the marker holds, exactly
+        MARKER = { "schema_version" => 1, "type" => "personal-profile" }.freeze
+
         # @param paths [Paths]
         # @param reporter [Reporter]
-        # @param runner [Runner] opens the editor
-        # @param input [IO] where a yes or no comes from
-        # @param env [Hash{String => String}] read for EDITOR and VISUAL
-        def initialize(paths:, reporter:, runner:, input:, env:)
+        # @param runner [Runner] runs `git status` for {#modified?}
+        def initialize(paths:, reporter:, runner:)
           @paths = paths
           @reporter = reporter
           @runner = runner
-          @input = input
-          @env = env
           @labels = Labels.new(work: paths.work, home: paths.home)
         end
 
-        # Looked up on every call rather than once: a seed creates the file a
-        # moment after the first lookup found nothing.
-        #
-        # @return [String, nil] the configuration in use, nil when there is none
-        def path = paths.config_candidates.find { File.file?(it) }
+        # @return [String] the configuration in the profile
+        def path = paths.config_file
 
-        # @return [String] the work directory's own file, the one a first run seeds
-        def local = paths.config_candidates.last
-
-        # @param file [String] one of the candidates
+        # @param file [String]
         # @return [String] `~/…` when under $HOME
-        def label(file = path || local) = labels.tilde(file)
+        def label(file = path) = labels.tilde(file)
 
-        # @return [Configuration] the file in use, read and checked
-        # @raise [ConfigError] with the file's name in front of what is wrong with it
+        # @return [Configuration] the profile's configuration, read and checked
+        # @raise [ConfigError] with the file's name in front of what is wrong
         def load
-          Configuration.load(path)
-        rescue ConfigError => e
-          raise ConfigError, "#{label}: #{e.message}"
+          ready!
+          context = SafePath.child!(File.realpath(paths.profile), "context")
+          SafePath.tree!(context) if File.exist?(context)
+          read
         end
 
-        # A first run has nothing to read. Seeding the example across is the
-        # easy half; the hard half is that a configuration nobody has looked at
-        # should not silently become what a machine installs. So the copy
-        # always happens and the install only continues if somebody said it
-        # should.
+        # Refuses anything that is not a valid profile, saying what to do.
         #
-        # Without a terminal there is nobody to ask, and guessing "yes" would
-        # install a stranger's list of skills unattended. The seed is reported
-        # and the run stops, which a second run turns into an ordinary install.
-        #
-        # @return [Boolean] whether the caller should go on
-        # @raise [ConfigError] when there is no configuration and no example to seed one from
-        def ready?
-          if (file = path)
-            # Said only when it is not the work directory's own file: one under
-            # $HOME quietly shadows a configuration.yml sitting right there.
-            reporter.note("reading #{label(file)}") unless file == local
-            return true
+        # @return [void]
+        # @raise [ConfigError] for a missing profile, a legacy-only setup, a
+        #   missing or wrong marker, or a link where a profile file should be
+        def ready!
+          missing! unless File.directory?(paths.profile)
+          # The profile itself may be a link to wherever its repository is
+          # checked out; what is inside it is read as it is, never followed.
+          [paths.marker, File.dirname(path), path, paths.additions].each do |item|
+            raise ConfigError, "#{labels.tilde(item)} is a symbolic link; a profile holds real files" if File.symlink?(item)
           end
+          unmarked! unless File.file?(paths.marker) && YAML.safe_load_file(paths.marker) == MARKER
+          raise ConfigError, "no configuration at #{label}; the profile needs config/configuration.yml" unless File.file?(path)
+        rescue Psych::Exception => e
+          raise ConfigError, "#{labels.tilde(paths.marker)} is not YAML: #{e.message}"
+        end
 
-          seed
-          confirmed?
+        # Uncommitted edits are installed, and said, so a configuration tried
+        # on one machine is not mistaken for the one every machine pulls.
+        #
+        # @return [Boolean] whether config/configuration.yml differs from what git has committed
+        def modified?
+          return false unless File.exist?(File.join(paths.profile, ".git"))
+
+          status, _err, result = runner.capture("git", "--no-optional-locks", "-C", paths.profile,
+                                                "status", "--porcelain", "--", "config/configuration.yml")
+          result.success? && !status.strip.empty?
+        end
+
+        # The schema beside the configuration, which editors read through its
+        # `$schema=./configuration.schema.json` line, is the installed gem's.
+        # The profile's .gitignore keeps it out of git, so every machine keeps
+        # its own copy current and an upgrade never leaves a stale one behind.
+        #
+        # @param dry_run [Boolean]
+        # @return [void]
+        def sync_schema(dry_run:)
+          copy = File.join(File.dirname(path), File.basename(paths.config_schema))
+          SafePath.reject_link!(copy)
+          return if File.file?(copy) && File.read(copy) == File.read(paths.config_schema)
+
+          FileUtils.cp(paths.config_schema, copy) unless dry_run
+          reporter.note("#{File.basename(copy)} #{dry_run ? "would be" : "is"} updated to this release's")
         end
 
         private
@@ -84,47 +103,41 @@ module Agent
         # @return [Runner]
         attr_reader :runner
 
-        # @return [IO]
-        attr_reader :input
-
-        # @return [Hash{String => String}]
-        attr_reader :env
-
         # @return [Labels]
         attr_reader :labels
 
-        # @return [void]
-        # @raise [ConfigError] when there is no example to seed from
-        def seed
-          example = paths.example_config
-          unless File.file?(example)
-            raise ConfigError, "no configuration (#{paths.config_candidates.map { label(it) }.join(", ")}), " \
-                               "and no #{File.basename(example)} to seed one from"
-          end
-
-          FileUtils.mkdir_p(File.dirname(local))
-          FileUtils.cp(example, local)
-          reporter.ok("seeded #{label(local)} from #{File.basename(example)}")
+        # @return [Configuration]
+        # @raise [ConfigError] with the file's name in front of what is wrong
+        def read
+          Configuration.load(path)
+        rescue ConfigError => e
+          raise ConfigError, "#{label}: #{e.message}"
         end
 
-        # @return [Boolean] whether somebody said to install what was seeded
-        def confirmed?
-          unless input.tty?
-            reporter.note("nobody here to ask, so nothing installed — read it, then run again")
-            return false
-          end
+        # @return [void]
+        # @raise [ConfigError] naming a legacy configuration when there is one
+        def missing!
+          legacy = paths.legacy_configs.find { File.file?(it) }
+          profile = labels.tilde(paths.profile)
+          raise ConfigError, "no profile at #{profile}; run `agent-sync generate` to create one" unless legacy
 
-          reporter.say("  install what it lists, as it stands? [y/N] ")
-          return true if %w[y yes].include?(input.gets.to_s.strip.downcase)
+          raise ConfigError, <<~MESSAGE.chomp
+            no profile at #{profile}, only a configuration from an older version at #{labels.tilde(legacy)}.
+            agent-sync no longer reads it, and does not move it for you. To migrate:
+              1. agent-sync generate --flow minimal
+              2. copy the agents:, executables: and sources: you want from #{labels.tilde(legacy)}
+                 into #{label}
+              3. agent-sync config validate
+              4. agent-sync install --dry-run, then agent-sync install
+            #{labels.tilde(legacy)} is left as it is; delete it once the profile works.
+          MESSAGE
+        end
 
-          editor = env["EDITOR"] || env["VISUAL"]
-          if editor
-            reporter.note("opening it in #{editor} — run again when you are happy with it")
-            runner.run(*Shellwords.split(editor), local)
-          else
-            reporter.note("edit #{label(local)} and run again")
-          end
-          false
+        # @return [void]
+        # @raise [ConfigError]
+        def unmarked!
+          raise ConfigError, "#{labels.tilde(paths.profile)} is not an agent-sync profile: " \
+                             "#{labels.tilde(paths.marker)} is missing or does not say #{MARKER.to_json}"
         end
       end
     end

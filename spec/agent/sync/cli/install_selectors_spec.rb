@@ -15,7 +15,7 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
     it { is_expected.to have_exit_status(0) }
     it { expect(File.read(at(".agents/AGENTS.md"))).to start_with("#") }
     it { expect(%w[AGENTS.md .claude/CLAUDE.md .codex/AGENTS.md .config/agents/AGENTS.md].map { File.symlink?(at(it)) }).to all(be(true)) }
-    it { expect(Dir.children(agents)).to contain_exactly("AGENTS.md", "config") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("AGENTS.md", "config") }
     it { expect(File).not_to exist(at(".claude/skills")) }
     it { expect(File).not_to exist(File.join(work, "configuration.yml")) }
     it { expect(Kernel).not_to have_received(:system) }
@@ -23,54 +23,54 @@ RSpec.describe Agent::Sync::CLI::Install, type: :aruba do
   end
 
   describe "when run with --agents-md --skills" do
-    let(:flags) { "--agents-md --skills --no-sources --no-gems" }
+    let(:flags) { "--agents-md --skills --no-sources" }
 
     it { is_expected.to have_exit_status(0) }
-    it { expect(Dir.children(agents)).to contain_exactly("AGENTS.md", "config", "skills") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("AGENTS.md", "config", "skills") }
     it { expect(File).to be_symlink(at("AGENTS.md")) }
     it { expect(File).to be_symlink(at(".claude/skills")) }
   end
 
   describe "when run with --skills" do
-    let(:flags) { "--skills --no-sources --no-gems" }
+    let(:flags) { "--skills --no-sources" }
 
-    it { expect(Dir.children(agents)).to contain_exactly("skills") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("skills") }
     it { expect(File).not_to exist(at("AGENTS.md")) }
   end
 
   describe "when run with --plugins" do
-    let(:flags) { "--plugins --no-sources --no-gems" }
+    let(:flags) { "--plugins --no-sources" }
 
     it { is_expected.to have_exit_status(0) }
-    it { expect(Dir.children(agents)).to contain_exactly("plugins") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("plugins") }
   end
 
   describe "when run with --no-skills" do
-    let(:flags) { "--no-skills --no-sources --no-gems" }
+    let(:flags) { "--no-skills --no-sources" }
 
     it { is_expected.to have_exit_status(0) }
-    it { expect(Dir.children(agents)).to contain_exactly("AGENTS.md", "bin", "config", "context", "plugins") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("AGENTS.md", "bin", "config", "context", "plugins") }
   end
 
   describe "when run with --no-plugins" do
-    let(:flags) { "--no-plugins --no-sources --no-gems" }
+    let(:flags) { "--no-plugins --no-sources" }
 
-    it { expect(Dir.children(agents)).to contain_exactly("AGENTS.md", "bin", "config", "context", "skills") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("AGENTS.md", "bin", "config", "context", "skills") }
   end
 
   describe "when run with --no-agents-md" do
-    let(:flags) { "--no-agents-md --no-sources --no-gems" }
+    let(:flags) { "--no-agents-md --no-sources" }
 
     it { is_expected.to have_exit_status(0) }
-    it { expect(Dir.children(agents)).to contain_exactly("bin", "context", "plugins", "skills") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("bin", "context", "plugins", "skills") }
     it { expect(File).not_to exist(at("AGENTS.md")) }
     it { expect(File).to be_symlink(at(".claude/skills")) }
   end
 
   describe "when run with --no-skills --no-plugins" do
-    let(:flags) { "--no-skills --no-plugins --no-sources --no-gems" }
+    let(:flags) { "--no-skills --no-plugins --no-sources" }
 
-    it { expect(Dir.children(agents)).to contain_exactly("AGENTS.md", "bin", "config", "context") }
+    it { expect(Dir.children(agents).reject { it.start_with?(".") }).to contain_exactly("AGENTS.md", "bin", "config", "context") }
   end
 
   describe "when --skills and --no-plugins are mixed" do

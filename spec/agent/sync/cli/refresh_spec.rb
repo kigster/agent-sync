@@ -16,8 +16,8 @@ RSpec.describe Agent::Sync::CLI::Refresh, type: :aruba do
     FileUtils.mkdir_p(File.dirname(File.join(agents, agents_md)))
     File.write(File.join(agents, agents_md), "# Agents\n")
     if configuration
-      FileUtils.mkdir_p(File.join(home, ".local", "config"))
-      File.write(File.join(home, ".local", "config", "openlanes-configuration.yml"), configuration)
+      set_environment_variable("XDG_CONFIG_HOME", File.join(home, ".config"))
+      install_profile(home, configuration)
     end
     { "HOME" => home, "AGENTS_DIR" => agents, "CLAUDE_DIR" => File.join(home, ".claude"), "AGENT_SYNC_ROOT" => work,
       "CODEX_HOME" => File.join(home, ".codex"), "XDG_CONFIG_HOME" => File.join(home, ".config") }
@@ -43,11 +43,26 @@ RSpec.describe Agent::Sync::CLI::Refresh, type: :aruba do
     it { is_expected.to have_output(/run `agent-sync install --agents-md`/) }
   end
 
+  # refresh replaces nothing it did not copy: a hand-made skill survives it.
+  describe "when ~/.agents/skills holds a skill somebody made by hand" do
+    let(:existing_skill) { File.join(agents, "skills", "userown", "SKILL.md") }
+
+    before do
+      run_command_and_stop("agent-sync refresh", fail_on_error: false)
+      FileUtils.mkdir_p(File.dirname(existing_skill))
+      File.write(existing_skill, "mine\n")
+      run_command_and_stop("agent-sync refresh", fail_on_error: false)
+    end
+
+    it { is_expected.to have_exit_status(0) }
+    it { expect(File.read(existing_skill)).to eq("mine\n") }
+  end
+
   describe "when there is no configuration yet" do
     let(:configuration) { nil }
 
-    it { is_expected.to have_exit_status(0) }
-    it { expect(File).to exist(File.join(work, "configuration.yml")) }
+    it { is_expected.to have_exit_status(78) }
+    it { expect(File).not_to exist(File.join(work, "configuration.yml")) }
     it { expect(File).not_to exist(File.join(home, ".claude", "CLAUDE.md")) }
   end
 

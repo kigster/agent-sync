@@ -13,13 +13,14 @@ module Agent
 
         # @param dry_run [Boolean]
         # @return [void]
-        def call(dry_run:, **)
-          return if Sources.new(paths:, reporter:).refresh(dry_run:) == :seeded
+        def call(dry_run:, profile: nil, **)
+          paths = paths(profile:)
+          Sources.new(paths:, reporter:).refresh(dry_run:)
 
-          # A pulled skill differs from the copy already in ~/.agents, and the
-          # copy step leaves existing items alone unless forced.
-          Copier.new(paths:, reporter:, dry_run:, force: true, selection: Selection.only(:skills, :plugins)).call
-          Linker.new(paths:, reporter:, dry_run:, runner: nil, selection: link_selection).call
+          # The copy step updates every item it copied and nobody edited since,
+          # so a pulled skill reaches ~/.agents; anything else there stays.
+          Copier.new(paths:, reporter:, dry_run:, selection: Selection.only(:skills, :plugins)).call
+          Linker.new(paths:, reporter:, dry_run:, selection: link_selection(paths)).call
         end
 
         private
@@ -29,7 +30,7 @@ module Agent
         # copied, and says which command makes the instruction links.
         #
         # @return [Selection]
-        def link_selection
+        def link_selection(paths)
           return Selection.everything if File.file?(paths.agents_md)
 
           reporter.warn("no #{paths.agents_md} yet: run `agent-sync install --agents-md` to make the instruction links")

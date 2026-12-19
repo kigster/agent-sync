@@ -14,10 +14,12 @@ module Agent
         # @return [Source]
         # @raise [ConfigError]
         def parse(hash)
-          name = hash.fetch("name")
+          raise ConfigError, "a sources: entry must be a mapping, not #{hash.inspect}" unless hash.is_a?(Hash)
+
+          name = checked_name(hash["name"])
+          checked_paths(hash, name)
           Vocabulary.reject_unknown_keys(hash, Vocabulary::SOURCE_KEYS, "#{name}: keys nothing reads")
-          type = hash.fetch("type")
-          raise ConfigError, "#{name}: type: #{type.inspect} — expected #{Vocabulary::TYPES.join(", ")}" unless Vocabulary::TYPES.include?(type)
+          type = checked_type(hash, name)
 
           refuse_adoption_keys(hash, name) if type == "framework"
           plugins = rules(hash, name, "plugins")
@@ -27,10 +29,56 @@ module Agent
           end
 
           targeting = targeting(hash, name)
-          Source.new(name:, type:, repo: origin(hash, name, type), path: hash["path"],
+          Source.new(name:, type:, local: hash["local"], bundled: hash["bundled"], repo: origin(hash, name, type), path: hash["path"],
                      install: command_for(hash, name, type), adopt: adoption(hash["adopt"], name, type),
                      skill_filters: rules(hash, name, "skills"), plugin_filters: plugins,
                      agents: targeting[:include], exclude_agents: targeting[:exclude])
+        end
+
+        # @param hash [Hash]
+        # @param name [String]
+        # @return [String] one of {Vocabulary::TYPES}
+        # @raise [ConfigError] when type: is missing or names nothing the installer implements
+        def checked_type(hash, name)
+          types = Vocabulary::TYPES.join(", ")
+          raise ConfigError, "#{name}: type: is missing; it is one of #{types}" unless hash.key?("type")
+
+          type = hash["type"]
+          raise ConfigError, "#{name}: type: #{type.inspect} is not one of #{types}" unless Vocabulary::TYPES.include?(type)
+
+          type
+        end
+
+        # A source's name becomes its directory in staging and its owner in
+        # the manifest, so it is one plain path component.
+        #
+        # @param name [Object]
+        # @return [String]
+        # @raise [ConfigError]
+        def checked_name(name)
+          return name if name.is_a?(String) && name.match?(Vocabulary::NAME) && !Vocabulary::RESERVED_NAMES.include?(name.downcase)
+
+          raise ConfigError, "source name #{name.inspect}: letters, digits, `.`, `_` and `-` only, starting with a letter, " \
+                             "digit or `_`, and not #{Vocabulary::RESERVED_NAMES.join(" or ")}"
+        end
+
+        # `path:` is joined under the checkout, `local:` under the profile's
+        # src/, so each must stay below the directory it is joined to.
+        #
+        # @param hash [Hash]
+        # @param name [String]
+        # @return [void]
+        # @raise [ConfigError]
+        def checked_paths(hash, name)
+          %w[path local].each do |key|
+            next unless hash.key?(key)
+            next if SafePath.relative?(hash[key])
+
+            raise ConfigError, "#{name}: #{key}: #{hash[key].inspect} must be a relative path with no `.` or `..` parts"
+          end
+          return unless hash.key?("local") && !hash["local"].start_with?("src/")
+
+          raise ConfigError, "#{name}: local: #{hash["local"].inspect} must be under the profile's src/"
         end
 
         # The `include_<kind>`/`exclude_<kind>` rules for one kind, compiled, in
@@ -123,9 +171,33 @@ module Agent
         # @return [String, nil]
         # @raise [ConfigError]
         def origin(hash, name, type)
-          return hash.fetch("repo") unless Vocabulary::RUNNERS.include?(type)
+          return in_place(hash, name, type) if hash.key?("local") || hash.key?("bundled")
+          return hash.fetch("repo") { raise ConfigError, "#{name}: missing repo" } unless Vocabulary::RUNNERS.include?(type)
           raise ConfigError, "#{name}: a type: #{type} source is fetched by `install:`, so `repo:` would be ignored" if hash["repo"]
 
+          nil
+        end
+
+        # A bundled or profile-local source is read where it already is, so it
+        # has no repository, no command and no `path:` inside one.
+        #
+        # @param hash [Hash]
+        # @param name [String]
+        # @param type [String]
+        # @return [nil] there is no repository
+        # @raise [ConfigError]
+        def in_place(hash, name, type)
+          raise ConfigError, "#{name}: bundled: and local: name two different places; pick one" if hash.key?("bundled") && hash.key?("local")
+
+          extra = %w[repo path install adopt].select { hash.key?(it) }
+          raise ConfigError, "#{name}: a #{hash.key?("local") ? "local" : "bundled"} source is read in place, so #{extra.join(", ")} would be ignored" if extra.any?
+
+          if hash.key?("bundled")
+            raise ConfigError, "#{name}: bundled: must be true; leave the source out to install none of the gem's skills" unless hash["bundled"] == true
+            raise ConfigError, "#{name}: a bundled source is type: skills, the only kind the gem ships" unless type == "skills"
+          elsif !Vocabulary::PLACERS.include?(type)
+            raise ConfigError, "#{name}: a local source is type: #{Vocabulary::PLACERS.join(", ")}, not #{type}"
+          end
           nil
         end
 

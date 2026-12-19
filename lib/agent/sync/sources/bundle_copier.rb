@@ -7,8 +7,8 @@ module Agent
     class Sources
       # Copies plugin bundles into plugins/.
       #
-      # A bundle is installed as one copy, not a symlink into staging, which
-      # `--refetch` wipes. Its own `skills/` subdirectory, if it has one, is then
+      # A bundle is installed as one copy, not a symlink into staging, whose
+      # checkout `--refetch` replaces. Its own `skills/` subdirectory, if it has one, is then
       # fanned out the same way an external skills source is: a plugin's
       # skills are still just skills, reachable without knowing which plugin
       # they came from.
@@ -62,8 +62,8 @@ module Agent
 
           dest = File.join(plugins, name)
           reporter.note("#{source.name}: installing plugin -> plugins/#{name}")
-          write(bundle_dir, dest) unless dry_run
-          linker.claim(dest, source.name)
+          return unless linker.claim(dest, source.name) { write(bundle_dir, dest) }
+
           reporter.ok("plugins/#{name}")
 
           return unless source.adopts?("skills")

@@ -7,7 +7,7 @@
 - `rake vendor:archive` builds the archive with `bundle install` (runtime group only) into a temp directory, then `tar --zstd`. It writes `vendor/deps.zstd`, which is git-ignored and built before every publish to rubygems; `rake build` depends on it.
 - On each run, `nsync` compares `vendor/deps.zstd` in the gem with `~/.local/share/agent-sync/vendor/bundle`. A missing folder, or an archive newer than the folder, means unpack first; a newer folder is used as it is.
 - The gem's floor is Ruby 4.0, which dry-cli-help and dry-cli-ui need.
-- Everything the gem installs lives under `resources/` and ships inside the gem: `skills/`, `context/`, `config/AGENTS.md` (installed as `~/.agents/AGENTS.md`), `bin/` (`setup-worktree`, `create-branch-name`) and the configuration template and schema. The old `/plan-*` and `/create-pr*` slash commands are gone: openlanes ships its own skills.
+- Everything the gem installs lives under `resources/` and ships inside the gem: `skills/`, `config/AGENTS.md` (the generic half of `~/.agents/AGENTS.md`), `bin/` (`setup-worktree`, `create-branch-name`) and the configuration template and schema. The old `/plan-*` and `/create-pr*` slash commands are gone: openlanes ships its own skills.
 - The working tree (`.sources/`, `skills/`, `plugins/`) is built under `~/.local/share/agent-sync`, then copied into `~/.agents`. `AGENT_SYNC_ROOT`, `AGENTS_DIR`, `CLAUDE_DIR` and `AGENT_SYNC_RESOURCES` move each directory, for development and for specs.
 - A Homebrew formula in <https://github.com/kigster/homebrew-tap> installs the same thing. It is added after the first rubygems release, because it needs a published sha256.
 - The version is a literal in `lib/agent/sync/version.rb`. The `VERSION` file goes away; `just version` reads the constant.
@@ -18,17 +18,17 @@
 - One executable, `exe/agent-sync`, plus `exe/nsync` as its full alias.
 - A human runs these commands to create and manage the local agentic environment. Coding agents never run the gem afterwards.
 - Every command that sets up the agentic environment is a subcommand of it:
-  - `install`: assemble skills and plugins from the configuration (`Sources`), copy them into `~/.agents` with every link resolved (`Copier`), then link `~/.agents` into `~/.claude` and every agent's instructions file to `~/.agents/AGENTS.md` (`Linker`).
-  - `refresh`: `git pull` every source, copy the changed skills and plugins over the ones in `~/.agents`, and relink. Runs no agent, executable, command or gem installers.
+  - `generate`: create a personal profile, the private git repository whose `config/configuration.yml` every other command reads. See [decisions-on-public-distribution.md](decisions-on-public-distribution.md).
+  - `install`: assemble skills and plugins from the profile's configuration (`Sources`), copy them into `~/.agents` with every link resolved (`Copier`), then link `~/.agents` into `~/.claude` and every agent's instructions file to `~/.agents/AGENTS.md` (`Linker`).
+  - `refresh`: `git pull` every source, copy the changed skills and plugins over the ones in `~/.agents`, and relink. Runs no agent, executable or command installers.
   - `list`: every configured source, how it is narrowed, and what it installed. Reads only.
   - `agents [list|install|update] [NAME...]` and `executables …`: report the entries of that block (the default), install what is missing (`--reinstall` reruns an installer for one already here), or run each `update:` line.
   - `examples`: print `configuration.example.yml`.
-  - `config install`: copy `configuration.example.yml` to `~/.local/config/openlanes-configuration.yml`, and `configuration.schema.json` beside it on every run, so the file's `$schema=./configuration.schema.json` line resolves. `--overwrite` backs the old configuration up to a temp directory first.
-  - `config edit`: open that file in `$EDITOR`, then validate it.
-  - `config validate [FILE]`: check that file against `configuration.schema.json`.
-- Flags name their action: `--overwrite` (replace what is in `~/.agents`, repoint links aimed elsewhere) and `--refetch` (re-clone every source) replace the old `--force`. `-n` / `--dry-run` everywhere that writes.
-- `install --no-gems` skips `gem install openlanes agent-lock`, which the link step otherwise runs.
-- `install --[no-]skills`, `--[no-]plugins`, `--[no-]agents-md` are three-state, through one `Selection`: none installs everything; `--x` (combinable) only those parts and only the steps they need; `--no-x` everything except x; `--x` with `--no-y` is a usage error, exit 2. The options have no default, so absent differs from `--no-x`. Everything no selector names (context, bin, the source fetch, executables, gems) is the core, in every run but a `--x` one. `--agents-md` alone fetches no source and installs nothing else.
+  - `config edit`: open the profile's configuration in `$EDITOR`, then validate it.
+  - `config validate [FILE]`: check that file (default: the profile's) against `configuration.schema.json` and the installer's own checks.
+- Flags name their action: `--overwrite` (replace what is in `~/.agents`, repoint links aimed elsewhere) and `--refetch` (fetch every source again, atomically) replace the old `--force`. `-n` / `--dry-run` everywhere that writes.
+- `install` installs no executable on its own: `openlanes` and `agent-lock` are ordinary `executables:` entries in the profile.
+- `install --[no-]skills`, `--[no-]plugins`, `--[no-]agents-md` are three-state, through one `Selection`: none installs everything; `--x` (combinable) only those parts and only the steps they need; `--no-x` everything except x; `--x` with `--no-y` is a usage error, exit 2. The options have no default, so absent differs from `--no-x`. Everything no selector names (context, bin, the source fetch, executables) is the core, in every run but a `--x` one. `--agents-md` alone fetches no source and installs nothing else.
 - Nothing in `lib/` calls `exit`. Errors carry their exit code and the Launcher maps them: 2 mixed selectors, 64 usage, 65 `~/.agents` is a symlink, 66 nothing to link, 70 skills not built, 78 configuration, 130 interrupted.
 - The link step skips only `config/` in `~/.agents`: it holds only the compat link to `AGENTS.md`, which Claude already reads as `CLAUDE.md`.
 
@@ -94,5 +94,5 @@ flowchart TD
 Three stacked pull requests:
 
 1. Gem skeleton: gemspec, `Agent::Sync` namespace, RuboCop on the skill template, specs green.
-1. The `agent-sync` / `nsync` CLI: `install`, `refresh`, `list`, `agents`, `executables`, `examples`, `config install|edit|validate`, Launcher, Aruba, the move of installable content into `resources/`, and the Ruby port of `bin/install` and `bin/setup`.
+1. The `agent-sync` / `nsync` CLI: `install`, `refresh`, `list`, `agents`, `executables`, `examples`, `generate`, `config edit|validate`, Launcher, Aruba, the move of installable content into `resources/`, and the Ruby port of `bin/install` and `bin/setup`.
 1. Vendoring: `rake vendor:archive`, `vendor/deps.zstd`, the unpack-on-run check and the Bundler load.

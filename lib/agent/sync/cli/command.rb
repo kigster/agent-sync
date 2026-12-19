@@ -15,6 +15,7 @@ module Agent
           # A grandchild inherits its parent's options, -v included.
           return if subclass.options.any? { it.name == :verbose }
 
+          subclass.option :profile, type: :string, desc: "Use this personal profile directory"
           subclass.option :verbose, type: :boolean, default: false, aliases: ["-v"],
                                     desc: "Print the full backtrace on failure"
         end
@@ -23,7 +24,10 @@ module Agent
 
         # @param env [Hash{String => String}]
         # @return [Paths] where this run reads and writes
-        def paths(env: ENV) = Paths.default(env:)
+        def paths(env: ENV, profile: nil)
+          base = Paths.default(env:)
+          profile ? base.with(profile: File.expand_path(profile)) : base
+        end
 
         # @return [Reporter] progress lines on this command's error stream
         def reporter = Reporter.new(err:)

@@ -6,11 +6,6 @@ module Agent
       # Puts what a fetched source carries into skills/ and plugins/, the way
       # its type says to.
       class Placement
-        # The manifest owner of the skills authored in this gem.
-        #
-        # @return [String]
-        OWN = "resources/skills"
-
         # What a dry run says about a source whose content is not there yet,
         # by type, each formatted with the source's name.
         #
@@ -36,23 +31,6 @@ module Agent
           @bundles = BundleCopier.new(linker:, fanout:, reporter:, plugins: paths.plugins, dry_run:)
         end
 
-        # Skills authored in this gem. Always linked, never copied: an edit to
-        # resources/skills/foo should not need a re-run to show up.
-        #
-        # @return [Array<String>] [{OWN}] when there is a directory to reconcile, and so to prune against
-        def own_skills
-          dir = paths.skills_source
-          return [] unless File.directory?(dir)
-
-          Dir.children(dir).sort.reject { it.start_with?(".") }.each do |name|
-            src = File.join(dir, name)
-            next unless File.directory?(src)
-
-            reporter.ok("skills/#{name} -> #{OWN}/#{name}") if linker.link(src, File.join(paths.skills, name), owner: OWN)
-          end
-          [OWN]
-        end
-
         # A framework is handled before anything looks for content, because it
         # has none to look for: it installed itself wherever it pleased.
         #
@@ -62,6 +40,7 @@ module Agent
           source = checkout.source
           return adopt_nothing(source) if source.framework?
           return report_missing(checkout) unless checkout.content?
+          return unless contained?(checkout)
 
           case source.type
           when "skills" then place_skills(checkout)
@@ -95,12 +74,27 @@ module Agent
         # @return [BundleCopier]
         attr_reader :bundles
 
+        # Fetched content is only known once it is fetched, so a source that
+        # links outside itself is refused here, on its own: reported, nothing
+        # placed, and not counted as reconciled, so what it installed before
+        # stays.
+        #
+        # @param checkout [Checkout]
+        # @return [Boolean]
+        def contained?(checkout)
+          SafePath.tree!(checkout.content_dir)
+          true
+        rescue ConfigError => e
+          reporter.bad("#{checkout.source.name}: #{e.message}; nothing installed from it")
+          false
+        end
+
         # @param checkout [Checkout]
         # @return [void]
         def place_skills(checkout)
           source = checkout.source
           found = fanout.find(checkout.content_dir)
-          reporter.note("#{source.name}: no SKILL.md found anywhere under #{source.path || "."}") if found.empty?
+          reporter.note("#{source.name}: no SKILL.md found anywhere under #{source.local || source.path || "."}") if found.empty?
           fanout.link(source, found)
         end
 

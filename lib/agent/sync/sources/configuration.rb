@@ -17,7 +17,7 @@ module Agent
         def self.load(file)
           document = file && File.file?(file) ? YAML.safe_load_file(file) || {} : {}
           new(document)
-        rescue Psych::SyntaxError => e
+        rescue Psych::Exception => e
           raise ConfigError, e.message
         end
 
@@ -30,6 +30,11 @@ module Agent
 
           check_keys(document)
           @sources = Array(document["sources"]).map { Source.from_yaml(it) }
+          twice = sources.map { it.name.downcase }.tally.select { |_, count| count > 1 }.keys
+          # Two sources one name apart only in case would share one staging
+          # directory on a case-insensitive disk, and one manifest owner.
+          raise ConfigError, "sources: #{twice.join(", ")} named more than once (names are compared ignoring case)" if twice.any?
+
           @blocks = Vocabulary::TOOL_KINDS.to_h { |kind| [kind, Array(document[kind]).map { Tool.from_yaml(kind, it) }] }
         end
 

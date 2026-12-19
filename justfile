@@ -26,9 +26,9 @@ recipes:
 version:
     @echo {{ version }}
 
-# Seed ~/.local/config/openlanes-configuration.yml, then open it in $EDITOR
+# Create a personal profile, then open its configuration in $EDITOR
 init:
-    {{ rbenv }} exe/agent-sync config install
+    {{ rbenv }} exe/agent-sync generate
     {{ rbenv }} exe/agent-sync config edit
 
 # Install what the configuration lists into ~/.agents, then link it into ~/.claude

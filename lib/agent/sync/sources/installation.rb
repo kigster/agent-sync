@@ -5,8 +5,8 @@ require "fileutils"
 module Agent
   module Sync
     class Sources
-      # One install run, start to finish: binaries, then the gem's own skills,
-      # then every source, then the prune and the manifest. Built fresh per run
+      # One install run, start to finish: binaries, then every source, the
+      # profile's own first, then the prune and the manifest. Built fresh per run
       # because what it has claimed so far is the run's state and no other's.
       class Installation
         # @param paths [Paths] already resolved through any symlinks
@@ -14,7 +14,7 @@ module Agent
         # @param runner [Runner]
         # @param configuration [Configuration] already read and checked
         # @param dry_run [Boolean]
-        # @param force [Boolean] wipe staging and reclaim paths this installer did not put there
+        # @param force [Boolean] fetch every source again, replacing each checkout only once its replacement is complete
         # @param executables [Boolean] false runs no installer of any kind
         def initialize(paths:, reporter:, runner:, configuration:, dry_run:, force:, executables:)
           @paths = paths
@@ -27,27 +27,36 @@ module Agent
           @labels = Labels.new(work: paths.work, home: paths.home)
         end
 
+        # Everything that can refuse runs first, so a refusal leaves the disk
+        # as it was: the manifest, the staging and output directories, and
+        # every source's paths are checked before any installer runs.
+        #
         # @return [void]
+        # @raise [ConfigError] when a path is unsafe or the manifest cannot be trusted
         def call
           reporter.say(bold("Installing sources into #{paths.work}"))
           reporter.say(reporter.paint("dry run — nothing will be written", 33)) if dry_run
+          manifest = Manifest.load(manifest_file)
+          preflight!(manifest)
+          # From here on, what this run makes is recorded even if the run
+          # stops: a clone it made and did not record would read, next time,
+          # as somebody else's.
+          placing = !dry_run
           tools
           reporter.say
 
-          # Read before the wipe, because the manifest lives in staging. The
-          # new record starts empty under --refetch, but forgetting what was
-          # installed is not the same as unlinking it, and only the old record
-          # knows which of today's leftovers this installer put there.
-          previous = Manifest.load(manifest_file)
-          wipe
-          linker = Linker.new(manifest: force ? previous.fresh : Manifest.load(manifest_file),
-                              reporter:, labels:, dry_run:, force:)
-          reconciled = place_all(linker)
+          # The manifest is read before anything is placed: only the old
+          # record knows which of today's leftovers this installer put there.
+          previous = manifest.paths.dup
+          linker = Linker.new(manifest:, reporter:, labels:, dry_run:, local: configuration.sources.select(&:local).map(&:name))
+          reconciled = removed(previous) + place_all(linker)
 
-          Pruner.new(linker:, reporter:, labels:, plugins: paths.plugins, dry_run:).prune(previous.paths, reconciled)
-          linker.manifest.save unless dry_run
+          Pruner.new(linker:, reporter:, labels:, plugins: paths.plugins, dry_run:).prune(previous, reconciled)
+          retire_checkouts(manifest)
           reporter.say
           reporter.say("#{bold("Done.")} `list` shows what is installed from where.")
+        ensure
+          manifest.save if placing
         end
 
         private
@@ -96,20 +105,75 @@ module Agent
           end
         end
 
+        # @param manifest [Manifest]
         # @return [void]
-        def wipe
-          return unless force
+        # @raise [ConfigError]
+        def preflight!(manifest)
+          [paths.work, paths.staging, paths.skills, paths.plugins].each { SafePath.reject_link!(it) }
+          manifest.contain!(paths.skills, paths.plugins)
+          legacy = !manifest.checkouts?
+          manifest.checkouts.each_key { SafePath.child!(paths.staging, it) }
+          configuration.sources.each { preflight_source(checkout_for(it), manifest, legacy:) }
+        end
 
-          if executables
-            reporter.say(reporter.paint("--refetch: wiping .sources for a clean re-clone", 33))
-            FileUtils.rm_rf(paths.staging) unless dry_run
-          else
-            # What a command or framework source's command wrote is the one
-            # thing in staging this run cannot rebuild, so wiping it would leave
-            # it to the next run to execute again.
-            reporter.say(reporter.paint("--refetch: wiping .sources, keeping command sources' output (--no-executables)", 33))
-            configuration.sources.reject(&:runs?).each { FileUtils.rm_rf(Checkout.new(source: it, staging: paths.staging).dir) } unless dry_run
+        # A profile-local or bundled source must be a real tree; a fetched one
+        # must resolve inside staging, and a directory already there must be
+        # one this installer made. A manifest from before checkouts were
+        # recorded vouches for none, so its directories are adopted as they
+        # are: staging has only ever been this installer's.
+        #
+        # @param checkout [Checkout]
+        # @param manifest [Manifest]
+        # @param legacy [Boolean] whether the manifest predates recorded checkouts
+        # @return [void]
+        # @raise [ConfigError]
+        def preflight_source(checkout, manifest, legacy:)
+          return SafePath.tree!(checkout.origin) if checkout.origin
+
+          checkout.content_dir
+          SafePath.reject_link!(File.join(checkout.dir, ".git"))
+          return unless File.exist?(checkout.dir)
+          return manifest.checkouts[checkout.source.name] = true if legacy
+          return if manifest.checkouts.key?(checkout.source.name)
+
+          raise ConfigError, "#{checkout.dir} is already there and agent-sync did not make it; move it aside"
+        end
+
+        # Owners in the last manifest that the profile no longer lists at all.
+        # Removing a source is a decision, unlike a fetch that failed, so what
+        # it installed is pruned. `resources/skills` is the owner versions
+        # before the bundled source gave the gem's own skills.
+        #
+        # @param previous [Hash{String => String}] dest => owner
+        # @return [Array<String>]
+        def removed(previous) = previous.values.uniq - configuration.sources.map(&:name)
+
+        # The staging directory of a source the profile no longer lists. Only a
+        # directory this installer recorded making is removed.
+        #
+        # @param manifest [Manifest]
+        # @return [void]
+        def retire_checkouts(manifest)
+          (manifest.checkouts.keys - configuration.sources.map(&:name)).each do |name|
+            dir = SafePath.child!(paths.staging, name)
+            reporter.note("#{name}: no longer in the profile, removing #{labels.short(dir)}") if File.exist?(dir)
+            next if dry_run
+
+            FileUtils.rm_rf(dir)
+            manifest.checkouts.delete(name)
           end
+        end
+
+        # @param source [Source]
+        # @return [Checkout] where a source is read from: the profile or the
+        #   gem for a local or bundled one, staging for anything fetched
+        def checkout_for(source)
+          origin = if source.local
+                     SafePath.child!(paths.profile, source.local)
+                   elsif source.bundled
+                     paths.skills_source
+                   end
+          Checkout.new(source:, staging: paths.staging, origin:)
         end
 
         # @param linker [Linker]
@@ -119,20 +183,22 @@ module Agent
           placement = Placement.new(linker:, reporter:, paths:, labels:, dry_run:)
           fetcher = Fetcher.new(reporter:, runner:, labels:, dry_run:, executables:)
 
-          reporter.say(bold(Placement::OWN))
-          own = placement.own_skills
-          own + configuration.sources.filter_map do |source|
+          # Profile-local sources go first: the first claim on a name wins, and
+          # the profile's own skills and plugins take precedence.
+          ordered = configuration.sources.partition(&:local).flatten
+          ordered.filter_map do |source|
             reporter.say
             reporter.say(bold(source.name))
-            reconcile(source, placement, fetcher)
+            reconcile(source, placement, fetcher, linker.manifest)
           end
         end
 
         # @param source [Source]
         # @param placement [Placement]
         # @param fetcher [Fetcher]
+        # @param manifest [Manifest] where a fetched checkout is recorded
         # @return [String, nil] its name when it was enumerated in full
-        def reconcile(source, placement, fetcher)
+        def reconcile(source, placement, fetcher, manifest)
           known = configuration.known_agents
           if known.any? && !source.for_any?(known)
             reporter.note(source.targeting_note)
@@ -144,8 +210,12 @@ module Agent
             return source.name
           end
 
-          checkout = Checkout.new(source:, staging: paths.staging)
-          placement.place(checkout) if fetcher.fetch(checkout)
+          checkout = checkout_for(source)
+          return placement.place(checkout) if checkout.origin
+          return unless fetcher.fetch(checkout, refetch: force)
+
+          manifest.checkouts[source.name] = true unless dry_run
+          placement.place(checkout)
         end
       end
     end

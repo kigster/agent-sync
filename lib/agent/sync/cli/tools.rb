@@ -23,7 +23,8 @@ module Agent
         # @param dry_run [Boolean]
         # @return [void]
         # @raise [UsageError] for a verb outside {VERBS}
-        def call(verb: nil, names: [], reinstall: false, dry_run: false, **)
+        def call(verb: nil, names: [], reinstall: false, dry_run: false, profile: nil, **)
+          paths = paths(profile:)
           verb ||= "list"
           raise UsageError, "unknown verb #{verb.inspect}, expected #{VERBS.join(", ")}" unless VERBS.include?(verb)
 

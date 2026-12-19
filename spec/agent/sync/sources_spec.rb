@@ -5,7 +5,7 @@ require_relative "sources/sandbox"
 # The facade's read-mostly verbs. `#install`, `#tools`, `#check` and the
 # configuration file each have a spec of their own under sources/.
 RSpec.describe Agent::Sync::Sources do
-  subject(:sources) { described_class.new(paths:, reporter:, runner:, input:) }
+  subject(:sources) { described_class.new(paths:, reporter:, runner:) }
 
   include_context "with a sources sandbox"
 
@@ -64,7 +64,7 @@ RSpec.describe Agent::Sync::Sources do
     describe "when nothing is configured" do
       let(:config) { {} }
 
-      it { expect(sources.list).to include("none — add one to ~/.local/share/agent-sync/configuration.yml") }
+      it { expect(sources.list).to include("none — add one to ~/.config/agent-sync/profile/config/configuration.yml") }
     end
 
     describe "when there is no configuration yet" do
@@ -72,7 +72,7 @@ RSpec.describe Agent::Sync::Sources do
 
       before { write_yaml(paths.example_config, "sources" => []) }
 
-      it { expect { sources.list }.to raise_error(Agent::Sync::ConfigError, /no configuration to list/) }
+      it { expect { sources.list }.to raise_error(Agent::Sync::ConfigError, /no profile/) }
 
       it "seeds nothing" do
         expect { sources.list }.to raise_error(Agent::Sync::ConfigError)

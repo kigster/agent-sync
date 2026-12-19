@@ -11,12 +11,35 @@ module Agent
       # today's leftovers this installer is entitled to take back.
       class Manifest
         # @param file [String] manifest.json
-        # @return [Manifest] what the file says, or an empty record when it is missing or unreadable
+        # @return [Manifest] what the file says, or an empty record when it is missing
+        # @raise [ConfigError] when the file is a link, or not a record this installer wrote:
+        #   pruning trusts it, so a damaged one stops the run rather than steering a delete
         def self.load(file)
-          new(file, File.file?(file) ? JSON.parse(File.read(file)) : {})
+          SafePath.reject_link!(file)
+          data = File.file?(file) ? JSON.parse(File.read(file)) : {}
+          raise ConfigError, damaged(file) unless well_formed?(data)
+
+          new(file, data)
         rescue JSON::ParserError
-          new(file, {})
+          raise ConfigError, damaged(file)
         end
+
+        # @param file [String]
+        # @return [String] the refusal, with the way out
+        def self.damaged(file)
+          "#{file} is not a manifest agent-sync wrote; to start over, move #{File.dirname(file)} aside and install again"
+        end
+        private_class_method :damaged
+
+        # @param data [Object] the parsed file
+        # @return [Boolean] an object whose three sections are each an object of strings or booleans
+        def self.well_formed?(data)
+          data.is_a?(Hash) && SECTIONS.all? { data.fetch(it, {}).is_a?(Hash) } &&
+            data.fetch("paths", {}).values.all?(String) && data.fetch("fingerprints", {}).values.all?(String)
+        end
+
+        # @return [Array<String>] the sections a manifest may hold
+        SECTIONS = %w[paths fingerprints checkouts].freeze
 
         # @param file [String] where {#save} writes
         # @param data [Hash] the parsed manifest
@@ -35,22 +58,65 @@ module Agent
         # @param dest [String]
         # @param owner [String]
         # @return [void]
-        def record(dest, owner) = (data["paths"] ||= {})[dest] = owner
+        def record(dest, owner)
+          (data["paths"] ||= {})[dest] = owner
+          (data["fingerprints"] ||= {})[dest] = SafePath.fingerprint(dest)
+        end
+
+        # Whether `dest` is still exactly what this installer put there, and so
+        # is its to replace or remove.
+        #
+        # A manifest from before fingerprints holds none, and for its entries
+        # the old rule stands: a link it records, or a bundle copy under
+        # plugins/, is this installer's.
+        #
+        # @param dest [String]
+        # @return [Boolean]
+        def unchanged?(dest)
+          return false unless owner(dest)
+
+          recorded = data.dig("fingerprints", dest)
+          return recorded == SafePath.fingerprint(dest) if recorded
+
+          File.symlink?(dest) || (File.directory?(dest) && File.basename(File.dirname(dest)) == "plugins")
+        end
+
+        # @return [Boolean] whether this manifest records checkouts at all;
+        #   one written before it did cannot vouch for any
+        def checkouts? = data.key?("checkouts")
+
+        # @return [Hash{String => Boolean}] source name => whether this installer made its staging directory
+        def checkouts = data["checkouts"] ||= {}
+
+        # Every recorded path must sit directly in skills/ or plugins/, or the
+        # prune that trusts this record could be steered anywhere on disk.
+        #
+        # @param skills [String]
+        # @param plugins [String]
+        # @return [void]
+        # @raise [ConfigError] for an entry anywhere else
+        def contain!(skills, plugins)
+          roots = [skills, plugins].map { canonical(it) }
+          paths.each_key do |dest|
+            inside = roots.include?(canonical(File.dirname(dest))) && File.basename(dest) == File.basename(File.expand_path(dest))
+            raise ConfigError, "#{file} records #{dest}, outside #{skills} and #{plugins}" unless inside && SafePath.name?(File.basename(dest))
+          end
+        end
 
         # @param dest [String]
         # @return [void]
-        def forget(dest) = data["paths"]&.delete(dest)
+        def forget(dest)
+          data["paths"]&.delete(dest)
+          data["fingerprints"]&.delete(dest)
+        end
 
         # @return [Hash{String => Integer}] owner => how many paths it holds
         def owners = paths.values.tally
 
-        # @return [Manifest] an empty record that saves to the same file
-        def fresh = self.class.new(file)
-
         # @return [void]
         def save
           FileUtils.mkdir_p(File.dirname(file))
-          File.write(file, JSON.pretty_generate(data))
+          SafePath.write_atomically(file, JSON.pretty_generate(data))
         end
 
         private
@@ -60,6 +126,10 @@ module Agent
 
         # @return [Hash]
         attr_reader :data
+
+        # @param dir [String]
+        # @return [String] the directory as the filesystem spells it, when it exists
+        def canonical(dir) = File.exist?(dir) ? File.realpath(dir) : File.expand_path(dir)
       end
     end
   end

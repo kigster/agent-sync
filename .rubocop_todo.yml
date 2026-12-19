@@ -22,6 +22,7 @@ RSpec/DescribeClass:
     - '**/spec/routing/**/*'
     - '**/spec/system/**/*'
     - '**/spec/views/**/*'
+    - 'spec/agent/sync/package_spec.rb'
     - 'spec/pr_review_labels_spec.rb'
     - 'spec/setup_worktree_spec.rb'
 

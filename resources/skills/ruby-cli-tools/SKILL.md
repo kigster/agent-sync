@@ -1,7 +1,7 @@
 ---
 name: ruby-cli-tools
 description: >
-  Konstantin's conventions for Ruby gems and command-line tools, plus a generator
+  conventions for Ruby gems and command-line tools, plus a generator
   that creates a new gem with them already applied: dry-cli with dry-cli-help,
   dry-cli-autocomplete and dry-cli-ui, a Launcher tested in-process with Aruba,
   Zeitwerk, RSpec with SimpleCov, and release tooling. Use whenever the user wants
@@ -13,7 +13,6 @@ languages:
 category: creating CLI tools in ruby
 license: MIT
 metadata:
-  author: Konstantin Gredeskoul
   version: "1.1.0"
 ---
 
@@ -92,7 +91,7 @@ R8. When the work can run concurrently, show it with `ui.multi_progress` (the to
 
 R9. Optional: save a screenshot of the top-level `--help` as `docs/img/cli-help.avif` and embed it in the README.
 
-R10. Put process startup in `MyCLI::Launcher` (`lib/my_cli/launcher.rb`). The executable and the Aruba suite both call it. The shape, and why Aruba runs in-process, is in [How to write CLI tools in Ruby and test them with RSpec and Aruba](https://kig.re/2020/09/07/writing-cli-tools-ruby-migrating-github-issues-to-pivotal-tracker.html). The three extensions are the subject of [How I built three gem extensions](https://kig.re/2026/09/17/2026-09-17--how-i-build-three-gem-extensions-and-got-ai-banned.html).
+R10. Put process startup in `MyCLI::Launcher` (`lib/my_cli/launcher.rb`). The executable and the Aruba suite both call it.
 
 R11. The version is a constant in `lib/my_cli/version.rb` inside the gem's namespace, `MyCLI::VERSION = "0.1.0"`. The gemspec reads it from there. Zeitwerk's gem loader expects that file to define `VERSION`, spelled exactly so.
 
@@ -115,7 +114,7 @@ The generator writes these from `assets/`; for an existing gem, copy them from t
 
 Copy the justfile from [inquirex](https://github.com/inquirex/inquirex). Coverage target is above 95%.
 
-When the gem needs developer secrets, keep them in a git-ignored `.env` and encrypt that file with `sopsy`. See <https://kig.re/2026/06/28/sopsy-secrets-in-git-secure-enclave.html>, <https://sopsy-cli.dev/>, and <https://github.com/kigster/sopsy>.
+When the gem needs developer secrets, keep them in a git-ignored `.env` and encrypt that file with `sopsy`. See <https://sopsy-cli.dev/>, and <https://github.com/kigster/sopsy>.
 
 Start detect-secrets from <https://github.com/inquirex/inquirex/blob/main/.secrets.baseline>.
 

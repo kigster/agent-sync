@@ -5,36 +5,42 @@ require "fileutils"
 module Agent
   module Sync
     class Copier
-      # Installs one copy-table row into ~/.agents and counts what it did. It
-      # decides between four outcomes: nothing to copy, new
-      # items only, a refusal, or a whole replacement.
+      # Installs one copy-table row into ~/.agents and counts what it did.
+      #
+      # A folder (skills, plugins, context, bin) goes in item by item, and
+      # never as a whole: an item agent-sync copied and nobody has touched
+      # since follows its source; an item it did not write, or one edited
+      # after it did, is left alone, or under --overwrite saved aside first.
+      # A single file (AGENTS.md) is replaced only when it holds nobody's
+      # edits, or under --overwrite, which saves the edits aside first.
       class Placer
         # @param agents [String] the ~/.agents directory
         # @param reporter [Reporter]
         # @param dry_run [Boolean]
         # @param force [Boolean]
-        def initialize(agents:, reporter:, dry_run:, force:)
+        # @param provenance [Provenance] what earlier runs copied into skills/ and plugins/
+        def initialize(agents:, reporter:, dry_run:, force:, provenance:)
+          @provenance = provenance
           @agents = agents
           @reporter = reporter
           @dry_run = dry_run
           @force = force
         end
 
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @return [Summary] what this one row added to the run
         # @raise [Error] when a file cannot be copied
         def call(entry)
           target = File.join(agents, entry.label)
           return absent(entry) unless entry.present?
-          # A folder of skills, commands or bundles is a set of independent
-          # items, so one that is already installed still takes what it lacks.
-          return new_items(entry, target) if merge?(entry, target)
-          return conflict(entry) if File.exist?(target) && !force
 
-          replace(entry, target)
+          retire(entry, target) + place(entry, target)
         end
 
         private
+
+        # @return [Provenance]
+        attr_reader :provenance
 
         # @return [String]
         attr_reader :agents
@@ -48,52 +54,181 @@ module Agent
         # @return [Boolean]
         attr_reader :force
 
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @param target [String]
-        # @return [Boolean] whether the row goes in item by item, into a real
-        #   directory already there, rather than as a whole
-        def merge?(entry, target)
-          entry.directory? && File.directory?(target) && !File.symlink?(target) && !force
+        # @return [Summary]
+        def place(entry, target)
+          # A folder of skills, commands or bundles is a set of independent
+          # items, so one that is already installed still takes what it lacks.
+          return place_items(entry, target) if items?(entry, target)
+          return current(entry) if current?(entry, target) && !force
+          return conflict(entry) if File.exist?(target) && !force && !ours?(entry, target)
+
+          replace(entry, target)
+        end
+
+        # @param entry [Entry, Bundle, Instructions]
+        # @param target [String]
+        # @return [Boolean] whether the row goes in item by item, into a real directory already there
+        def items?(entry, target) = entry.directory? && File.directory?(target) && !File.symlink?(target)
+
+        # @param entry [Entry, Bundle, Instructions]
+        # @param target [String]
+        # @return [Boolean] whether a single file is installed and already says what it would be replaced with
+        def current?(entry, target)
+          !entry.directory? && File.file?(target) && !File.symlink?(target) && File.read(target) == entry.text
+        end
+
+        # The composed AGENTS.md changes whenever the profile's half does, and
+        # a file still exactly as an earlier run wrote it holds nobody's edits,
+        # so it is brought up to date without --overwrite.
+        #
+        # @param entry [Entry, Bundle, Instructions]
+        # @param target [String]
+        # @return [Boolean]
+        def ours?(entry, target)
+          !entry.directory? && File.file?(target) && !File.symlink?(target) && provenance.unchanged?(entry.label, target)
+        end
+
+        # @param entry [Entry, Bundle, Instructions]
+        # @return [Summary]
+        def current(entry)
+          reporter.note("#{entry.label} #{dim("already up to date")}")
+          Summary.zero.with(existing: 1)
+        end
+
+        # Takes back what an earlier run copied and the work directory no
+        # longer has: a source the profile removed, or a skill it filtered out.
+        # Only a generated row is reconciled, since only those are rebuilt from
+        # the profile on every run.
+        #
+        # @param entry [Entry, Bundle, Instructions]
+        # @param target [String]
+        # @return [Summary]
+        def retire(entry, target)
+          return Summary.zero unless entry.generated? && File.directory?(target) && !File.symlink?(target)
+
+          wanted = entry.items.map { File.basename(it) }
+          provenance.retired(entry.label, wanted).sum(Summary.zero) { retire_item(entry.label, File.join(target, it)) }
+        end
+
+        # @param label [String]
+        # @param path [String] one recorded item under ~/.agents/label
+        # @return [Summary]
+        def retire_item(label, path)
+          name = File.basename(path)
+          summary = Summary.zero
+          if provenance.unchanged?(label, path)
+            FileUtils.rm_rf(path) unless dry_run
+            reporter.ok("#{label}/#{name} #{dim("removed: the profile no longer installs it")}")
+            summary = summary.with(removed: 1)
+          elsif File.exist?(path) || File.symlink?(path)
+            reporter.warn("#{label}/#{name} is no longer installed but was edited after agent-sync copied it, left alone")
+          end
+          provenance.forget(label, name)
+          summary
         end
 
         # Missing generated output means the build installs none, which is
         # worth a warning; anything else missing is merely not shipped.
         #
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @return [Summary]
         def absent(entry)
           if entry.generated?
             reporter.warn("#{entry.label} #{dim("not built: nothing configured installs one")}")
           else
-            reporter.note("#{entry.label} #{dim("not in the gem's resources")}")
+            reporter.note("#{entry.label} #{dim("nothing to install: neither the gem nor the profile has one")}")
           end
           Summary.zero.with(skipped: 1)
         end
 
-        # Copies each item the installed folder lacks. Only what is new is
-        # named; the rest is one number.
+        # Only what changed is named; what is already current is one number.
         #
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @param target [String]
         # @return [Summary]
-        def new_items(entry, target)
-          fresh, there = entry.items.partition do |item|
-            path = File.join(target, File.basename(item))
-            !File.exist?(path) && !File.symlink?(path)
-          end
-          fresh.each { install_item(entry, item: it, target:) }
-          report_items(entry.label, fresh.size, there.size)
-          Summary.zero.with(copied: fresh.size, existing: there.size)
+        def place_items(entry, target)
+          outcomes = entry.items.map { place_item(entry, it, File.join(target, File.basename(it))) }
+          report_items(entry.label, outcomes.count(:new), outcomes.count { %i[same kept].include?(it) })
+          Summary.zero.with(copied: outcomes.count { %i[new updated replaced].include?(it) },
+                            existing: outcomes.count(:same), conflicts: outcomes.count(:kept))
         end
 
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
+        # @param item [String] the source
+        # @param dest [String] its place under ~/.agents
+        # @return [Symbol] :new, :same, :updated, :kept or :replaced
+        def place_item(entry, item, dest)
+          name = "#{entry.label}/#{File.basename(item)}"
+          return copy_new(entry, item, dest, name) unless File.exist?(dest) || File.symlink?(dest)
+          return same(entry, dest) if same?(item, dest)
+          return update(entry, item, dest, name) if provenance.unchanged?(entry.label, dest)
+          return keep(name) unless force
+
+          replace_item(entry, item, dest, name)
+        end
+
+        # @return [Symbol]
+        def copy_new(entry, item, dest, name)
+          copy_item(entry, item, dest) unless dry_run
+          reporter.ok("#{name} #{dim("new")}")
+          :new
+        end
+
         # @param item [String]
-        # @param target [String]
-        # @return [void]
-        def install_item(entry, item:, target:)
-          name = File.basename(item)
-          Tree.copy(item, File.join(target, name)) unless dry_run
-          reporter.ok("#{entry.label}/#{name} #{dim("new")}")
+        # @param dest [String]
+        # @return [Boolean] whether dest is a real copy of exactly what item holds
+        def same?(item, dest) = !File.symlink?(dest) && SafePath.content_fingerprint(item) == SafePath.content_fingerprint(dest)
+
+        # An identical copy is agent-sync's to keep current from now on, which
+        # is how an install made before copies were recorded is adopted. Only
+        # a plain one, though: a `.git` or a link inside is something the copy
+        # never writes and the comparison never sees, so the folder is the
+        # user's, and an update or retirement would delete it unsaved.
+        #
+        # @return [Symbol]
+        def same(entry, dest)
+          provenance.record(entry.label, dest) unless dry_run || !SafePath.plain_tree?(dest)
+          :same
+        end
+
+        # @return [Symbol]
+        def update(entry, item, dest, name)
+          copy_item(entry, item, dest) unless dry_run
+          reporter.ok("#{name} #{dim("updated")}")
+          :updated
+        end
+
+        # @return [Symbol]
+        def keep(name)
+          reporter.warn("#{name} differs from its source and is not as agent-sync left it; " \
+                        "left alone (--overwrite saves it aside and replaces it)")
+          :kept
+        end
+
+        # @return [Symbol]
+        def replace_item(entry, item, dest, name)
+          saved = set_aside(entry.label, dest)
+          copy_item(entry, item, dest) unless dry_run
+          reporter.warn("#{name} replaced; the old one is saved as #{saved}")
+          :replaced
+        end
+
+        # Saved under ~/.agents/.backups rather than beside the item, where a
+        # dated copy of a skill would be linked into ~/.claude as one more skill.
+        #
+        # @param label [String]
+        # @param path [String]
+        # @return [String] where it went, relative to ~/.agents
+        def set_aside(label, path)
+          folder = File.join(agents, ".backups", label)
+          saved = BackupName.free(File.join(folder, File.basename(path)))
+          unless dry_run
+            FileUtils.mkdir_p(folder)
+            FileUtils.mv(path, saved)
+          end
+          saved.delete_prefix("#{agents}/")
         end
 
         # @param label [String]
@@ -105,21 +240,29 @@ module Agent
           reporter.note("#{label} #{dim(detail)}")
         end
 
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @return [Summary]
         def conflict(entry)
           reporter.warn("#{entry.label} already there, pass --overwrite to replace it")
           Summary.zero.with(conflicts: 1)
         end
 
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @param target [String]
         # @return [Summary]
         def replace(entry, target)
+          report_overrides(entry)
           save_edits(entry, target)
           unless dry_run
-            FileUtils.rm_rf(target)
-            entry.directory? ? copy_items(entry, target) : Tree.copy(entry.source, target)
+            # Whatever stood here that was not agent-sync's is under .backups
+            # now. A real folder for a folder row never reaches here: it goes
+            # in item by item.
+            if entry.directory?
+              FileUtils.rm_rf(target)
+              copy_items(entry, target)
+            else
+              write_file(entry, target)
+            end
           end
           reporter.ok("#{entry.label} #{dim("<- #{entry.origin}")}")
           Summary.zero.with(copied: 1)
@@ -129,24 +272,77 @@ module Agent
         # somebody's edits, and --overwrite asks for the shipped text, not for
         # those edits to vanish: they are moved aside under a {BackupName}.
         #
-        # @param entry [Entry, Bundle]
+        # @param entry [Entry, Bundle, Instructions]
         # @param target [String]
         # @return [void]
         def save_edits(entry, target)
-          return if entry.directory? || File.symlink?(target) || !File.file?(target)
-          return if FileUtils.compare_file(entry.source, target)
+          return set_aside_file(entry, target, "a link") if File.symlink?(target)
+          return set_aside_file(entry, target, "a folder") if File.directory?(target)
+          return unless File.file?(target)
+          return set_aside_file(entry, target, "a file") if entry.directory?
+          return if File.read(target) == entry.text || provenance.unchanged?(entry.label, target)
 
           saved = BackupName.free(target)
           FileUtils.mv(target, saved) unless dry_run
           reporter.warn("#{entry.label} held edits, saved as #{File.basename(saved)}")
         end
 
-        # @param entry [Entry, Bundle]
+        # A file where a folder belongs, a folder where a file does, or a link
+        # where anything does, is
+        # somebody's, and --overwrite asks for the shipped copy, not for what
+        # was there to vanish. A link is moved as a link, so what it named
+        # stays where it is and the link can be put back.
+        #
+        # @param entry [Entry, Bundle, Instructions]
+        # @param target [String]
+        # @param kind [String] what stood there, for the report
+        # @return [void]
+        def set_aside_file(entry, target, kind)
+          reporter.warn("#{entry.label} was #{kind}, saved as #{set_aside(entry.label, target)}")
+        end
+
+        # The profile replacing a generic section is what it is for, but a
+        # replacement nobody hears about reads as the generic rule vanishing.
+        #
+        # @param entry [Entry, Bundle, Instructions]
+        # @return [void]
+        def report_overrides(entry)
+          return if entry.directory?
+
+          entry.overrides.each { reporter.warn("#{entry.label}: the profile's \"#{it}\" section replaces the generic one") }
+        end
+
+        # Written beside the target and renamed over it, so a write that fails
+        # leaves the old file, never a missing or truncated one that every
+        # agent reads.
+        #
+        # @param entry [Instructions]
+        # @param target [String]
+        # @return [void]
+        def write_file(entry, target)
+          SafePath.write_atomically(target, entry.text)
+          provenance.record(entry.label, target)
+        end
+
+        # @param entry [Entry, Bundle, Instructions]
         # @param target [String]
         # @return [void]
         def copy_items(entry, target)
           FileUtils.mkdir_p(target)
-          entry.items.each { Tree.copy(it, File.join(target, File.basename(it))) }
+          provenance.clear(entry.label)
+          entry.items.each { copy_item(entry, it, File.join(target, File.basename(it))) }
+        end
+
+        # Every item is recorded as it lands, so a later run can tell its own
+        # unedited copy, which it keeps current, from anything else.
+        #
+        # @param entry [Entry, Bundle, Instructions]
+        # @param item [String]
+        # @param dest [String]
+        # @return [void]
+        def copy_item(entry, item, dest)
+          Tree.copy(item, dest)
+          provenance.record(entry.label, dest)
         end
 
         # @param text [String]

@@ -18,7 +18,7 @@ module Agent
       #   @return [Boolean] repoint symlinks that point somewhere else
       # @!attribute [r] selection
       #   @return [Selection] which parts the run links: :agents_md is the
-      #     instruction links, anything else the shared folders and the gems
+      #     instruction links, anything else the shared folders
       # @!attribute [r] moves
       #   @return [Copier::Moves] what the copy step moved or removed, or
       #     would have under a dry run

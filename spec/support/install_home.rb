@@ -20,13 +20,16 @@ RSpec.shared_context "with an install home" do
   let(:agents) { File.join(home, ".agents") }
   let(:claude) { File.join(home, ".claude") }
   let(:work) { expand_path("work") }
-  let(:flags) { "--no-sources --no-gems" }
+  let(:flags) { "--no-sources" }
   # Files already in the home before the run, as path => content.
   let(:existing) { {} }
   # Symlinks already in the home before the run, as path => target.
   let(:existing_links) { {} }
 
+  let(:profile_config) { "sources: []\n" }
+
   before do
+    install_profile(home, profile_config) if profile_config
     allow(Kernel).to receive(:system).and_return(true)
     { File.join(work, "skills", "tidy", "SKILL.md") => "---\nname: tidy\n---\n",
       File.join(work, "plugins", "a-bundle", "plugin.json") => "{}\n" }
