@@ -39,10 +39,12 @@ Work on the PR's `branch` in its own worktree; other agents may share the checko
 
    ```bash
    git fetch origin <branch>
-   git worktree add ~/.agents.worktrees/<branch-slug> <branch>
-   cd ~/.agents.worktrees/<branch-slug> && ~/.agents/bin/setup-worktree
+   git -C <primary> worktree add .claude/worktrees/<branch-slug> <branch>
+   cd <primary>/.claude/worktrees/<branch-slug> && ~/.agents/bin/setup-worktree
    alock acquire . "responding to review on #<n>"
    ```
+
+   If `.claude` is not git-ignored in that repository (`git check-ignore .claude`), add `/.claude/` to its `.gitignore` as part of the change.
 
 1. `git pull --ff-only` so you build on what the reviewer saw plus anything pushed since.
 
@@ -95,7 +97,7 @@ Write replies plainly: what you did, or why not, and nothing else.
 
 ### Done when
 
-`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. If the PR carries the `review-rejected` label and you fixed every blocking point, remove that label and add `review-addressed`, creating it if missing (`gh label create review-addressed --color A2FF02`). Release the claim with `alock release .` in the worktree.
+`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. If the PR carries the `review-rejected` label and you fixed every blocking point, add `review-addressed`, creating it if missing (`gh label create review-addressed --color A2FF02`). Leave `review-rejected` for the reviewer who set it to lift. Release the claim with `alock release .` in the worktree.
 
 ## 3. Wait for reviews in flight
 
