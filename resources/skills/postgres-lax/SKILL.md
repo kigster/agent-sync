@@ -3,7 +3,7 @@ name: postgres-lax
 description: "Conventions and recipes for PG-lax PostgreSQL applications - non-critical OLTP where development speed beats strictness: physical deletes, ON DELETE CASCADE, READ COMMITTED with optimistic locking, and scaling by putting many read replicas behind one primary. Use after the postgres-schema skill has classified the application as PG-lax, or when working on read replicas, replication lag, read/write splitting, DatabaseSelector, connected_to, replica routing, cascade deletes, or pgbouncer topology for a lax application."
 ---
 
-# PG-lax: Move Fast, Scale With Replicas
+# PG-lax: move fast, scale with replicas
 
 > [!IMPORTANT]
 > **Read [`postgres-schema/references/core.md`](../postgres-schema/references/core.md) first.** It carries the class-independent rules - naming, primary keys, migration safety, timeouts, index mechanics, money, pooling, observability - and this skill does not repeat them. If you arrived here directly, invoke the `postgres-schema` skill and read its core reference before writing anything.

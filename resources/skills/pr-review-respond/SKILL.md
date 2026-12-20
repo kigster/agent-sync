@@ -1,11 +1,11 @@
 ---
 name: pr-review-respond
-description: Respond to a pull request review. Answer review comments on your open pull requests, from humans or bots (Copilot, CodeRabbit), fixing what is right and rebutting what is not, then wait for reviews still in flight. Use when asked to respond to, address or handle PR review comments or feedback, or when your pull requests are being reviewed while you work. 
+description: Answer review comments on your open pull requests, from humans or bots (Copilot, CodeRabbit), fixing what is right and rebutting what is not, then wait for reviews still in flight. Use when asked to respond to, address or handle PR review comments or feedback, or when your pull requests are being reviewed while you work.
 ---
 
 # Respond to pull request reviews
 
-Your open pull requests are under review, by a human or by another agent, possibly while you work. Every review comment gets an answer in its own thread. Reviewers are often wrong, and a bot reviewer more often still: a comment is a claim to verify against the code, never an order. Agreeing with a wrong comment ships a regression; a clear rebuttal with evidence is as good an answer as a fix.
+Every review comment gets an answer in its own thread. A comment is a claim to verify against the code, not an order: reviewers are often wrong, bots more often. Agreeing with a wrong comment ships a regression; a rebuttal with evidence is as good an answer as a fix.
 
 Everything below goes through `scripts/pr-reviews` in this skill's folder. Call it by its full path, from inside the repository's checkout. It unsets a stale `GH_TOKEN` itself.
 
@@ -31,7 +31,7 @@ No open pull requests at all means there is nothing to wait for: report that and
 
 ### Workspace
 
-Work on the PR's `branch` in a worktree, never in the checkout you were started in, since other agents may share it.
+Work on the PR's `branch` in its own worktree; other agents may share the checkout you started in.
 
 1. `git worktree list` shows whether some worktree already has the branch. If one does, claim it there: `cd <worktree> && alock acquire . "responding to review on #<n>"`. If the claim is refused, another agent is using it: skip this pull request and report it.
 
@@ -39,10 +39,12 @@ Work on the PR's `branch` in a worktree, never in the checkout you were started 
 
    ```bash
    git fetch origin <branch>
-   git worktree add ~/.agents.worktrees/<branch-slug> <branch>
-   cd ~/.agents.worktrees/<branch-slug> && ~/.claude/bin/setup-worktree
+   git -C <primary> worktree add .claude/worktrees/<branch-slug> <branch>
+   cd <primary>/.claude/worktrees/<branch-slug> && ~/.agents/bin/setup-worktree
    alock acquire . "responding to review on #<n>"
    ```
+
+   If `.claude` is not git-ignored in that repository (`git check-ignore .claude`), add `/.claude/` to its `.gitignore` as part of the change.
 
 1. `git pull --ff-only` so you build on what the reviewer saw plus anything pushed since.
 
@@ -68,10 +70,10 @@ Prove a fix with tests and linters, which run against test databases. The worktr
 
 ### Reply
 
-Write each reply body to a file made with `mktemp`, then post it:
+Write each reply body to a file made with `mktemp`, then post the file:
 
 ```bash
-<skill-dir>/scripts/pr-reviews reply <thread_id> "$body"
+<skill-dir>/scripts/pr-reviews reply <thread_id> "$body_file"
 <skill-dir>/scripts/pr-reviews resolve <thread_id>    # Fix only
 ```
 
@@ -86,16 +88,16 @@ A rebutted or answered thread stays open: whether the reviewer accepts it is the
 Review summaries and conversation comments have no thread to resolve. Answer all of them on that pull request in one comment, quoting each point and giving its verdict, SHA or rebuttal:
 
 ```bash
-<skill-dir>/scripts/pr-reviews comment <n> "$body"
+<skill-dir>/scripts/pr-reviews comment <n> "$body_file"
 ```
 
 A summary whose points are all carried by threads still gets a one-line reply saying so, which marks it answered.
 
-Write replies to the reviewer plainly: what you did, or why not, and nothing else.
+Write replies plainly: what you did, or why not, and nothing else.
 
 ### Done when
 
-`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. Release the claim with `alock release .` in the worktree.
+`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. If the PR carries the `review-rejected` label and you fixed every blocking point, add `review-addressed`, creating it if missing (`gh label create review-addressed --color A2FF02`). Leave `review-rejected` for the reviewer who set it to lift. Release the claim with `alock release .` in the worktree.
 
 ## 3. Wait for reviews in flight
 
@@ -113,7 +115,3 @@ It polls every 60 seconds and blocks for up to 5 minutes, so give the command at
 ## 4. Report
 
 One line per pull request: its number, what you fixed (with SHAs), what you rebutted, what you answered, what you skipped and why, and any still `unreviewed` when you stopped.
-
-## 5. Github Labels
-
-If the PR was labelled as "review-rejected", upon fixing all the issues with high confidence, remove this label from the PR and attach a different label, creating it if needed: "review-addressed" (with the background color of #A2fF02).

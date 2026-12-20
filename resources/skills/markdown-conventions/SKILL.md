@@ -5,59 +5,43 @@ description: "Markdown conventions, and the one way mdformat may be installed. U
 
 # Markdown
 
-Markdown is used everywhere now, and it's important to keep it tidy, well formatted and compatible with various tools.
+## Writing
 
-## Rules
+- Format every Markdown file you write (specs, `README.md`, `AGENTS.md`) with `mdformat --wrap no`.
 
-NEVER install `mdformat` via home-brew. If you discover `mdformat` is installed via homebrew, immediately uninstall it.
+- Draw a Mermaid diagram wherever a picture explains faster: architecture, state flow, sequence, class or ER diagrams.
 
-Install `mdformat` in the following way, or ask the user to do so:
+- Use a regular dash, never an em dash. Use straight double quotes (single quotes inside them), never curly quotes. This holds in Markdown and in every other document, comment, commit message and command.
 
-### Installing mdformat properly
+- Use admonitions (GitHub alerts) where appropriate. Put an empty `>` line between the label and the text:
 
-1. In the home directory run the following script, after confirming with the user:
+  ```markdown
+  > [!CAUTION]
+  >
+  > This step drops the table.
+  ```
 
-   ```bash
-   cd ~/
-   UV_VENV_CLEAR=1 uv venv
-   source .venv/bin/activate
-   grep -q 'bin/activate' ~/.bashrc || echo 'source ~/.venv/bin/activate' >> ~/.bashrc
-   grep -q 'bin/activate' ~/.zshrc  || echo 'source ~/.venv/bin/activate' >> ~/.zshrc
-   pip install --upgrade pip
-   pip install mdformat \
-     mdformat-gfm \
-     mdformat-frontmatter \
-     mdformat-footnote \
-     mdformat-gfm-alerts \
-     mdformat-admon \
-     mdformat-tables
-   ```
+- No agent name, "Generated with ..." line or session URL in a PR description, commit or document, unless the user asks for one.
 
-1. After that, always add a command to the local `justfile` called `format-markdown` which runs:
+## mdformat
 
-   ```bash
-   fd .md -X mdformat --wrap no
-   ```
+A Homebrew `mdformat` cannot see its plugins. If `brew list mdformat` succeeds, run `brew uninstall mdformat`.
 
-1. Also, run `mdformat --wrap no` on any markdown you generate as part of regular work such as specs, README.md, CLAUDE.md etc.
+Install it in a uv environment in the home directory, after confirming with the user:
 
-1. Use admonitions where appropriate, but add a blank line between it's colored label and text:
+```bash
+cd ~
+UV_VENV_CLEAR=1 uv venv
+source .venv/bin/activate
+grep -q 'bin/activate' ~/.bashrc || echo 'source ~/.venv/bin/activate' >> ~/.bashrc
+grep -q 'bin/activate' ~/.zshrc || echo 'source ~/.venv/bin/activate' >> ~/.zshrc
+uv pip install mdformat mdformat-gfm mdformat-frontmatter mdformat-footnote \
+  mdformat-gfm-alerts mdformat-admon mdformat-tables
+```
 
-   > [!CAUTION]
-   >
-   >
-   > This is a caution because a dangerous operation may be described.
+Every project's `justfile` gets a `format-markdown` recipe:
 
-1. Never ever use em-dashes anywhere. Use regular dashes only. Similarly, only use double quotes (or single quotes if double quotes are already used) in any writing or commands. Do not use unicode quotations ever in markdown or any other document or comment.
-
-1. Use Mermaid diagrams whenever it has a chance to clarify the ideas, to convey the design, architecture, state flow, sequence diagram, class diagram, ERD digram and so on. "One picture is worth a thousand words they say".
-
-1. Never ever append agent's name, "Generated with ..." or session ID URL to any PR description, commit or any other document unless explicitly asked to do so. Example: this should never appear in any PR.
-
-   ```
-   ______________________________________________________________________
-   
-   🤖 Generated with [Claude Code](https://claude.com/claude-code)
-   
-   https://claude.ai/code/session_*
-   ```
+```just
+format-markdown:
+    fd -e md -X mdformat --wrap no
+```

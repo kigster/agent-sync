@@ -1,16 +1,12 @@
 ---
 name: ruby-cli-tools
 description: >
-  conventions for Ruby gems and command-line tools, plus a generator
-  that creates a new gem with them already applied: dry-cli with dry-cli-help,
-  dry-cli-autocomplete and dry-cli-ui, a Launcher tested in-process with Aruba,
-  Zeitwerk, RSpec with SimpleCov, and release tooling. Use whenever the user wants
-  to create, scaffold or start a new gem or Ruby CLI, or is building, reviewing or
-  testing a Ruby command-line executable, even if they only say "new gem" or
-  "bundle gem".
-languages:
-  - Ruby
-category: creating CLI tools in ruby
+  Ruby gem and command-line tool conventions, plus a generator that creates a
+  new gem with them applied: dry-cli with dry-cli-help, dry-cli-autocomplete and
+  dry-cli-ui, a Launcher tested in-process with Aruba, Zeitwerk, RSpec with
+  SimpleCov, and release tooling. Use whenever the user wants to create, scaffold
+  or start a new gem or Ruby CLI, or is building, reviewing or testing a Ruby
+  command-line executable, even if they only say "new gem" or "bundle gem".
 license: MIT
 metadata:
   version: "1.1.0"
@@ -18,7 +14,7 @@ metadata:
 
 # Ruby CLI tooling
 
-Conventions for a Ruby gem, and for the command line most of these gems ship. The three dry-cli extensions and their settings live at <https://dry-cli.tools/>.
+Conventions for a Ruby gem and the command line it ships. General Ruby rules come from `ruby-conventions`, specs from `ruby-rspec-conventions`. The three dry-cli extensions are documented at <https://dry-cli.tools/>.
 
 This skill's directory holds three things besides this file:
 

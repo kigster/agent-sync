@@ -35,6 +35,10 @@ Regardless of what application we are building and in what language, we are gene
 1. **Column names are singular (unless it's an array), also lower case, underscored and are constructed using proper English words**, almost never abbreviations unless it's something extraordinarily well known, such as `llm` or `i18n`.
 1. **Foreign keys are also singular**, eg `users` table, may be referenced by `profiles` with a singular column **`profiles.user_id`**.
 1. Each foreign key MUST state its `ON DELETE` behaviour explicitly - `CASCADE`, `RESTRICT`, `SET NULL` or `NO ACTION`. The right answer depends on the application class (see above). Leaving it unstated means `NO ACTION`, which is a decision nobody made.
+1. **Booleans start with `is_`**: `is_active`, not `active`.
+1. **Timestamps are `timestamptz` and end in `_at`.** Nearly every table has `created_at` and `updated_at`; an append-only table has only `created_at`.
+1. **Dates end in `_on`**: `published_on`.
+1. **IDs are `uuidv7()`** unless the class skill or the developers say otherwise. See Primary Keys below.
 
 ### PolyMorphic Tables & STI (Single Table Inheritance) Table
 
