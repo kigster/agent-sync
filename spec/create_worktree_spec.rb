@@ -207,6 +207,64 @@ RSpec.describe "resources/bin/create-worktree" do
       expect(File).to exist(File.join(worktree, "remote.txt"))
     end
 
+    it "fast-forwards a clean primary on the default branch" do
+      result
+      expect(git(main, "rev-parse", "main")).to eq(git(origin, "rev-parse", "main"))
+    end
+
+    context "when the primary has uncommitted changes" do
+      before do
+        File.write(File.join(main, "scratch.txt"), "wip\n")
+        result
+      end
+
+      it "leaves the local branch where it was" do
+        expect(git(main, "rev-parse", "main")).not_to eq(git(origin, "rev-parse", "main"))
+      end
+
+      it "still fetches origin" do
+        expect(git(main, "rev-parse", "origin/main")).to eq(git(origin, "rev-parse", "main"))
+      end
+
+      it "says why it did not pull" do
+        expect(result.err).to include("not pulling: the primary checkout has uncommitted changes")
+      end
+    end
+
+    context "when the primary is on another branch" do
+      before do
+        git(main, "checkout", "-q", "-b", "topic")
+        result
+      end
+
+      it "does not switch the primary's branch" do
+        expect(git(main, "rev-parse", "--abbrev-ref", "HEAD").strip).to eq("topic")
+      end
+
+      it "does not advance the local default branch" do
+        expect(git(main, "rev-parse", "main")).not_to eq(git(origin, "rev-parse", "main"))
+      end
+
+      it "says why it did not pull" do
+        expect(result.err).to include("not pulling: the primary checkout is on topic, not main")
+      end
+
+      it "still fetches origin" do
+        expect(git(main, "rev-parse", "origin/main")).to eq(git(origin, "rev-parse", "main"))
+      end
+    end
+
+    context "when the pull cannot fast-forward" do
+      before do
+        File.write(File.join(main, "local.txt"), "local\n")
+        git(main, "add", "-A")
+        git(main, "commit", "-qm", "diverge")
+      end
+
+      its(:err) { is_expected.to match(/pull failed: .*fetching instead/) }
+      its(:out) { is_expected.to eq("#{worktree}\n") }
+    end
+
     context "when the fetch fails" do
       before { git(main, "remote", "set-url", "origin", File.join(root, "gone.git")) }
 
@@ -366,10 +424,16 @@ RSpec.describe "resources/bin/create-worktree" do
     before { push_from_another_clone }
 
     its(:out) { is_expected.to eq("") }
-    its(:err) { is_expected.to include("alan/fix-login-bug", worktree, "origin/main", "would add .worktrees/", "would fetch origin") }
+    its(:err) { is_expected.to include("alan/fix-login-bug", worktree, "origin/main", "would add .worktrees/", "would pull main") }
 
     it "changes no file, branch, remote ref or FETCH_HEAD" do
       expect { result }.not_to(change { snapshot })
+    end
+
+    context "when the primary is dirty" do
+      before { File.write(File.join(main, "scratch.txt"), "wip\n") }
+
+      its(:err) { is_expected.to include("would fetch origin, not pull: the primary checkout has uncommitted changes") }
     end
 
     context "with --quiet" do
