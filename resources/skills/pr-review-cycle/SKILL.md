@@ -38,7 +38,7 @@ Done when the merger reports the merge verified on the default branch, or the ow
 ## Who merges
 
 - **The reviewer**, when it is a Claude Code sub-agent the dispatcher spawned: it goes on from an `approved` or `passed` verdict to the merge in the same run.
-- **The dispatcher**, when the reviewer is any other agent or bot (Codex, Copilot, CodeRabbit, another tool): once the PR is `approved` or `passed`, it runs the same rebase, lease push, green-CI wait, merge and tree verification.
+- **The dispatcher**, when the reviewer is any other agent or bot (Codex, Copilot, CodeRabbit, another tool): once the PR is `approved` or `passed`, it runs the same rebase, lease push, green-CI wait, merge and tree verification. A reviewer that sets no labels (a bot) leaves them to the dispatcher, which reads its review and sets the verdict, opsec and risk labels with `pr-review-labels` before it merges.
 - The implementer never merges.
 
 `human-should-merge-this` marks a PR on an application running in production, or a risky PR on a Ruby gem: deploys or deploy configuration, database migrations, a public gem API or a release (version, gemspec, breaking change), security (authentication, permissions, secrets), or changes to stored data. The reviewer sets it with `risk human` for any of those. On such a PR the merger judges the risk:
@@ -62,20 +62,21 @@ The verdict comment is `✅✅✅✅✅` when nothing blocks, or `❌❌❌❌�
 
 ## Labels
 
-The reviewer sets its labels with `~/.agents/bin/pr-review-labels` (`--help` for usage). Each call creates a missing label with its colour, removes the other labels of its group, and refuses with exit 3 to remove a blocking label unless `--clear-blocking` says the reviewer who set it is lifting it. The implementer sets its two labels with `gh`.
+The reviewer sets its labels with `~/.agents/bin/pr-review-labels` (`--help` for usage). Each call creates a missing label with its colour, removes the other labels of its group, and refuses with exit 3 to remove a blocking label unless `--clear-blocking` says the reviewer who set it is lifting it. The implementer sets `review-addressed`, and whoever resolves conflicts with the base sets `conflicts-resolved`, both with `gh`.
 
-| Label                     | Colour    | Meaning                                                             | Set by                       | Removed by                                                                      |
-| ------------------------- | --------- | ------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
-| `review-in-progress`      | `#FFBE20` | Review started, no verdict yet                                      | Reviewer: `start`            | The reviewer's verdict call                                                     |
-| `review-approved`         | `#0e8a16` | Nothing blocks, CI green; follows SOLID, fully tested, well written | Reviewer: `verdict approved` | The reviewer's next `start` or verdict                                          |
-| `review-passed`           | `#E8E890` | Nothing blocks, CI green, has 🤔 points                             | Reviewer: `verdict passed`   | The reviewer's next `start` or verdict                                          |
-| `review-rejected`         | `#b60205` | A 🔴, 🛑 or 🚫 is open                                              | Reviewer: `verdict rejected` | Only the reviewer who set it: `--clear-blocking <url> verdict approved\|passed` |
-| `review-opsec-ok`         | `#0e8a16` | No exploitable hole, no leaked secret                               | Reviewer: `opsec ok`         | The reviewer's next opsec call                                                  |
-| `review-opsec-issue`      | `#FF9050` | A hole or a secret must be fixed                                    | Reviewer: `opsec issue`      | Only the reviewer who set it: `--clear-blocking <url> opsec ok`                 |
-| `low-risk-ai-mergeable`   | `#c2e0c6` | Merging is very unlikely to break production                        | Reviewer: `risk low`         | The reviewer's next risk call                                                   |
-| `human-should-merge-this` | `#c2e0c6` | Production or risky gem change: see "Who merges"                    | Reviewer: `risk human`       | The reviewer's next risk call                                                   |
-| `review-addressed`        | `#A2FF02` | Every thread answered, every blocking point fixed and pushed        | Implementer                  | The reviewer, when it starts the re-review                                      |
-| `conflicts-resolved`      | `#008B75` | Conflicts with the base were resolved on the branch                 | Whoever resolved them        | Nobody                                                                          |
+| Label                     | Colour    | Meaning                                                         | Set by                       | Removed by                                                                      |
+| ------------------------- | --------- | --------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
+| `review-in-progress`      | `#FFBE20` | Review started, no verdict yet                                  | Reviewer: `start`            | The reviewer's verdict call                                                     |
+| `review-approved`         | `#0e8a16` | No open 🔴, 🛑 or 🚫; follows SOLID, fully tested, well written | Reviewer: `verdict approved` | The reviewer's next `start` or verdict                                          |
+| `review-passed`           | `#E8E890` | No open 🔴, 🛑 or 🚫; has 🤔 points                             | Reviewer: `verdict passed`   | The reviewer's next `start` or verdict                                          |
+| `review-rejected`         | `#b60205` | A 🔴, 🛑 or 🚫 is open                                          | Reviewer: `verdict rejected` | Only the reviewer who set it: `--clear-blocking <url> verdict approved\|passed` |
+| `review-opsec-ok`         | `#0e8a16` | No exploitable hole, no leaked secret                           | Reviewer: `opsec ok`         | The reviewer's next opsec call                                                  |
+| `review-opsec-issue`      | `#FF9050` | A hole or a secret must be fixed                                | Reviewer: `opsec issue`      | Only the reviewer who set it: `--clear-blocking <url> opsec ok`                 |
+| `low-risk-ai-mergeable`   | `#c2e0c6` | Merging is very unlikely to break production                    | Reviewer: `risk low`         | The reviewer's next risk call                                                   |
+| `human-should-merge-this` | `#c2e0c6` | Production or risky gem change: see "Who merges"                | Reviewer: `risk human`       | The reviewer's next risk call                                                   |
+| `review-addressed`        | `#A2FF02` | Every thread answered, every blocking point fixed and pushed    | Implementer                  | The reviewer, when it starts the re-review                                      |
+| `conflicts-resolved`      | `#008B75` | Conflicts with the base were resolved on the branch             | Whoever resolved them        | Nobody                                                                          |
 
 - `review-rejected`, `review-opsec-issue` and the older `do not merge` block a merge. Risk labels never do.
+- A verdict may be set while checks are still pending. The merge waits for green CI, and red CI goes back to the implementer.
 - Every label belongs to the agent that set it. A tool that replaces a PR's whole label set reads it first and writes back the full set.

@@ -45,8 +45,8 @@ python-conventions, markdown-conventions, as they apply>, agent-lock, pr-review-
 
 You are the implementer of the pr-review-cycle skill: read its references/implementer.md.
 Your AGENT_ID signs every alock call; the checks are <lint and test command>.
-Build the task, then open the pull request as its step 1 says, report, and stop.
-When you are resumed with a review, answer it as its steps 2, 3 and 5 say, report, and stop.
+Build the task, then open the pull request as its section 1 says, report, and stop.
+When you are resumed with a review, answer it as its sections 2, 3 and 5 say, report, and stop.
 ```
 
 ## The reviewer's brief
@@ -56,17 +56,19 @@ You are <reviewer AGENT_ID>, the reviewer of <PR URL>. Branch <branch> is checke
 its base is <base>. The checks are <lint and test command>.
 
 Load the pr-review-cycle skill and the agent-lock skill. You are the reviewer: read
-references/reviewer.md and follow it. Review and set the labels as its step 1 says.
+references/reviewer.md and follow it. Review and set the labels as its section 1 says.
 Rejected: report and stop. Approved or passed: in the same run, rebase, merge and verify as
-its steps 3 and 4 say, then report and stop. When resumed after the builder's fixes,
-re-review as its step 2 says, with the same two outcomes.
+its sections 3 and 4 say, then report and stop. When resumed after the builder's fixes,
+re-review as its section 2 says, with the same two outcomes.
 ```
 
 ## Relaying
 
 - **Rejected, or CI red:** resume the builder with the reviewer's report and the PR URL. When it reports back, resume the reviewer. After three rounds on the same finding, bring the user in.
 
-- **Approved or passed, but the reviewer stopped before merging** (CI red after the rebase, a failed fast-forward, no checks): once the cause is dealt with, red CI by the builder first, resume the reviewer to finish its sections 3 and 4.
+- **Red CI after the reviewer's rebase:** resume the builder with the failing checks. Once it pushes the fix, resume the reviewer to re-review the new commits (reviewer.md section 2) before sections 3 and 4: a fix nobody reviewed never merges.
+
+- **Approved or passed, but the reviewer stopped before merging with nothing new to review** (a failed fast-forward, no checks after 5 minutes, a lease it lost): once the cause is dealt with, resume the reviewer to finish its sections 3 and 4.
 
 - **Waiting on the owner:** the merger stopped at green on a `human-should-merge-this` PR whose risk it could not call contained. Ask the user whether it may be merged, with the reviewer's reasons. On a yes, merge and verify as `pr-review-cycle`'s reviewer.md section 3 step 6 and section 4 say. Keep the worktree until the PR merges.
 

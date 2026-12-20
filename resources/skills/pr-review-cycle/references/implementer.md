@@ -6,9 +6,9 @@ Survey, reply and wait go through `scripts/pr-reviews` in this skill's folder. C
 
 ## 1. Open the pull request
 
-Skip this when you were resumed with a review, or asked to answer reviews on pull requests that already exist: go to step 2.
+Skip this when you were resumed with a review, or asked to answer reviews on pull requests that already exist: go to section 2.
 
-1. Work in your own worktree, under `<primary>/.worktrees/` (step 3, "Workspace"). The dispatcher usually hands you one.
+1. Work in your own worktree, under `<primary>/.worktrees/` (section 3, "Workspace"). The dispatcher usually hands you one.
 1. Claim what you will change before the first write, as narrowly as covers it, and release it once your files are on disk. Sign every call with your own `AGENT_ID` when you are a sub-agent:
    ```bash
    cd <worktree> && AGENT_ID=<your id> alock acquire "<scope>" "<why>" -u redis://localhost:6379/0
@@ -23,18 +23,18 @@ Skip this when you were resumed with a review, or asked to answer reviews on pul
 ## 2. Survey
 
 ```bash
-start=$(date +%s)
+date +%s                                  # note it: the wait in section 4 needs it as <start>
 <skill-dir>/scripts/pr-reviews pending
 ```
 
-`pending` lists every open pull request you authored, each with a `status`:
+`pending` lists every open pull request you authored, each with `reviewed` (whether any reviewer's item exists) and a `status`:
 
-- `needs-response`: holds `unanswered_threads`, `unanswered_reviews` or `unanswered_comments`. Go to step 3 for each.
-- `unreviewed`: nobody has looked yet. Step 4 waits for it.
+- `needs-response`: holds `unanswered_threads`, `unanswered_reviews` or `unanswered_comments`. Go to section 3 for each.
+- `unreviewed`: nobody has looked yet. Section 4 waits for it.
 - `answered`: your reply is the last word everywhere. Nothing to do unless the reviewer comes back.
 - `merged` or `closed`: only when you named the PR (`pending <n>`). Report it and leave it: its branch still accepts pushes, and nobody will see them.
 
-`pending` skips the bot notices that say no review happened ("Review limit reached", "Review skipped", Copilot's "insufficient remaining quota"). A bot's walkthrough summary is still a review and gets an answer.
+`pending` tells a reviewer's items from your answers by login and by content, so it works when reviewer and implementer post as one GitHub user. A comment someone else wrote is a reviewer's item, and so is any comment with a finding: a line that opens with a review emoji or a verdict (`✅✅✅✅✅`, `❌❌❌❌❌`), after any heading or list marker. Your answers therefore carry no such line: quote a point with `>` rather than repeating its emoji. `pending` also skips the bot notices that say no review happened ("Review limit reached", "Review skipped", Copilot's "insufficient remaining quota"). A bot's walkthrough summary is still a review and gets an answer.
 
 Another agent may be answering the same reviews. Re-run `pending <n>` right before you push or reply, and drop whatever someone else answered meanwhile.
 
@@ -46,14 +46,14 @@ No open pull requests at all means there is nothing to wait for: report that and
 
 Work on the PR's `branch` in its own worktree under the primary checkout's `.worktrees/`; other agents may share the checkout you started in. The primary checkout is the first entry of `git worktree list`.
 
-1. `git worktree list` shows whether some worktree already has the branch. If one does, claim it there: `cd <worktree> && alock acquire . "responding to review on #<n>" -u redis://localhost:6379/0`. A refused claim means another agent is using it: skip this pull request and report it.
+1. `git worktree list` shows whether some worktree already has the branch. If one does, claim it there: `cd <worktree> && AGENT_ID=<your id> alock acquire . "responding to review on #<n>" -u redis://localhost:6379/0`. A refused claim means another agent is using it: skip this pull request and report it.
 
 1. Otherwise create one. `create-worktree` puts it at `<primary>/.worktrees/<branch without its first prefix, other "/" as "-">`, seeds it with the git-ignored files the suite needs, and prints its path:
 
    ```bash
    git fetch origin <branch>
-   cd "$(~/.agents/bin/create-worktree --branch <branch> --base origin/<branch>)"
-   alock acquire . "responding to review on #<n>" -u redis://localhost:6379/0
+   wt=$(~/.agents/bin/create-worktree --branch <branch> --base origin/<branch>) && cd "$wt" &&
+     AGENT_ID=<your id> alock acquire . "responding to review on #<n>" -u redis://localhost:6379/0
    ```
 
    It refuses when a local branch of that name already exists. Then add the worktree yourself at the same path, where `<slug>` is the branch without its first prefix, other `/` as `-` (`dependabot/bundler/foo` gives `bundler-foo`), and seed it:
@@ -132,22 +132,22 @@ Every other label is the reviewer's, `review-rejected` and `review-opsec-issue` 
 
 ### Done when
 
-`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. Release the claim with `alock release . -u redis://localhost:6379/0` in the worktree.
+`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. Release the claim with `AGENT_ID=<your id> alock release . -u redis://localhost:6379/0` in the worktree.
 
 ## 4. Wait for reviews in flight
 
 Reviewers work concurrently: an unreviewed pull request may get its review in a minute, and a reviewer may answer a rebuttal or review the fix you just pushed. Wait for that rather than exiting:
 
 ```bash
-<skill-dir>/scripts/pr-reviews wait --deadline $(( start + 1800 ))
+<skill-dir>/scripts/pr-reviews wait --deadline $(( <start> + 1800 ))
 ```
 
 It polls every 60 seconds and blocks for up to 5 minutes, so give the command at least 6 minutes before the shell times it out (a background run also works).
 
-- **Exit 0**: something new arrived; it prints the fresh `pending` JSON. Go to step 3 for it, then wait again. Each wait starts a fresh 5-minute idle window.
-- **Exit 3**: 5 minutes with nothing new, or 30 minutes since `start`. Go to step 5.
+- **Exit 0**: something new arrived; it prints the fresh `pending` JSON. Go to section 3 for it, then wait again. Each wait starts a fresh 5-minute idle window.
+- **Exit 3**: 5 minutes with nothing new, or 30 minutes since `<start>`. Go to section 5.
 
-A sub-agent in the review cycle skips this step: its dispatcher resumes it when the reviewer reports.
+A sub-agent in the review cycle skips this section: its dispatcher resumes it when the reviewer reports.
 
 ## 5. Report
 
