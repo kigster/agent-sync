@@ -16,7 +16,7 @@ Every repository gets one justfile at its root holding the eight **standard reci
 | `install`  | installs this checkout on this machine: `rake install`, a global npm install, `cargo install` into `~/.cargo/bin`, and so on |
 | `dev`      | starts the project locally: a web app's dev server, the checkout's own CLI with `*args`, or a library's console              |
 | `info`     | the one-line summary in bold, a blank line, then the longer description                                                      |
-| `homebrew` | prints the formula stanza (`url`, `sha256`, `version`, `license`, the install method) for tag `v<version>`; no casks         |
+| `homebrew` | prints the formula stanza (`url`, `version`, `sha256`, `license`, the install method) for tag `v<version>`; no casks         |
 
 ## 1. Detect the ecosystems
 
