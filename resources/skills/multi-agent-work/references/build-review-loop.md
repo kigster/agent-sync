@@ -23,7 +23,8 @@ Write the prompt for the model that reads it:
 - Launch each agent with the Agent tool, `model` set explicitly and `run_in_background: true`. Record its id.
 - A sub-agent that has reported is idle: resume it with `SendMessage` to its id, carrying the new instructions.
 - `TaskStop` stops a running agent. An idle builder needs no stop: you simply never resume it.
-- A sub-agent can write only in the worktree your session is in, and a resumed one follows your session rather than the worktree it started in. So every agent run happens while you are in its task's worktree (`EnterWorktree` with `path`): the builder's first run and each resume, and the reviewer's review, re-reviews and rebase. Stay there until the report arrives, then move to the next. Agents for different worktrees run one after another, never side by side; tasks overlap only while their PRs wait on CI or the user. SKILL.md section 6 counts open tasks against the CPU cap.
+- A sub-agent can write only in the worktree your session is in, and a resumed one follows your session rather than the worktree it started in. So every agent run happens while you are in its task's worktree: the builder's first run and each resume, and the reviewer's review, re-reviews and rebase. Stay there until the report arrives, then move to the next. Agents for different worktrees run one after another, never side by side; tasks overlap only while their PRs wait on CI or the user. SKILL.md section 6 counts open tasks against the CPU cap.
+- To move between worktrees, call `ExitWorktree` with `action: "keep"` first, then `EnterWorktree` with `path`. `EnterWorktree` accepts any path from `git worktree list` only on the first entry from the launch directory; from inside a worktree it refuses every `.worktrees/` path. Exit the same way before you remove a worktree.
 - Keep a ledger in the conversation, one row per task: branch, worktree, builder id and model, reviewer id and model, PR number, state.
 
 ## The builder's brief
@@ -110,18 +111,22 @@ Once the verdict is approved or passed:
   ```bash
   (unset GH_TOKEN; gh pr view <n> --json state,baseRefName,mergeCommit)  # MERGED, into <base> without origin/
   git -C <primary> fetch origin
-  git -C <primary> diff <branch> <merge commit> -- $(git -C <primary> diff --name-only <base>...<branch>)
+  git -C <primary> diff --name-only -z <base>...<branch> |
+    xargs -0 -r git -C <primary> -c core.quotePath=false diff --exit-code --stat <branch> <merge commit> --
   ```
 
-  The last command prints nothing when every file the branch changed reached the default branch as the branch had it. Anything else: stop and show the user.
+  The names travel NUL-separated, so spaces, emoji and other non-ASCII characters in a path survive. The last command exits 0 when every file the branch changed reached the default branch as the branch had it. A non-zero exit means they differ: stop and show the user its output.
 
-- **Remove the worktree** once verified. Record the branch tip in your report first:
+- **Remove the worktree** once verified. Call `ExitWorktree` with `action: "keep"` if your session is in it. Record the branch tip in your report first:
 
   ```bash
-  git -C <primary> rev-parse <branch>
-  git -C <primary> worktree remove <worktree>   # never --force; if it refuses, leave it and report what it holds
-  git -C <primary> branch -D <branch>
-  git -C <primary> worktree prune
+  git -C <primary> rev-parse <branch> &&
+    git -C <primary> worktree remove <worktree> &&
+    git -C <primary> branch -D <branch> &&
+    git -C <primary> worktree prune ||
+    { echo "cleanup stopped: leave the worktree and report what it holds" >&2; false; }
   ```
+
+  Never pass `--force`. A non-zero exit means `worktree remove` or `branch -D` refused: the worktree and its branch stay.
 
   Never remove a worktree whose PR is open, or where another agent holds an `alock` lock. Keep the remote branch unless the user asks.
