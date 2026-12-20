@@ -1,6 +1,6 @@
 # The build-review loop
 
-One builder and one reviewer per pull request, both sub-agents, both resumable. You dispatch, relay and merge; they build and review.
+One builder and one reviewer per pull request, both sub-agents, both resumable. You dispatch and relay; the builder builds; the reviewer reviews. A Claude Code reviewer you spawned also merges; for any other reviewer (Codex, Copilot, CodeRabbit), you merge, following `pr-review-cycle`'s reviewer.md sections 3 and 4. Once the merge is verified, you remove the worktree.
 
 ## Choosing models
 
@@ -56,16 +56,21 @@ You are <reviewer AGENT_ID>, the reviewer of <PR URL>. Branch <branch> is checke
 its base is <base>. The checks are <lint and test command>.
 
 Load the pr-review-cycle skill and the agent-lock skill. You are the reviewer: read
-references/reviewer.md and follow it. Review, set the labels, report, and stop.
-When resumed after the builder's fixes, re-review as its step 2 says. Once your verdict is
-approved or passed, rebase, merge and verify as its steps 3 and 4 say, report, and stop.
+references/reviewer.md and follow it. Review and set the labels as its step 1 says.
+Rejected: report and stop. Approved or passed: in the same run, rebase, merge and verify as
+its steps 3 and 4 say, then report and stop. When resumed after the builder's fixes,
+re-review as its step 2 says, with the same two outcomes.
 ```
 
 ## Relaying
 
 - **Rejected, or CI red:** resume the builder with the reviewer's report and the PR URL. When it reports back, resume the reviewer. After three rounds on the same finding, bring the user in.
 
-- **Ready for a human to merge:** the reviewer stopped at green on a `human-should-merge-this` PR. Tell the user, and keep the worktree until the PR merges.
+- **Approved or passed, but the reviewer stopped before merging** (CI red after the rebase, a failed fast-forward, no checks): once the cause is dealt with, red CI by the builder first, resume the reviewer to finish its sections 3 and 4.
+
+- **Waiting on the owner:** the merger stopped at green on a `human-should-merge-this` PR whose risk it could not call contained. Ask the user whether it may be merged, with the reviewer's reasons. On a yes, merge and verify as `pr-review-cycle`'s reviewer.md section 3 step 6 and section 4 say. Keep the worktree until the PR merges.
+
+- **Approved or passed by a reviewer that is not a Claude Code sub-agent:** you are the merger. Run `pr-review-cycle`'s reviewer.md sections 3 and 4 yourself, in the task's worktree.
 
 - **Merged:** the reviewer reports the merge verified on the default branch. Stop the builder if it is running. A verification that failed goes to the user with its output.
 

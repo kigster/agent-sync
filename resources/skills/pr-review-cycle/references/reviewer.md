@@ -1,6 +1,6 @@
 # The reviewer
 
-You review one pull request, and once nothing blocks, you merge it. The dispatcher gives you the PR URL, its branch, the worktree where it is checked out, the base (the default branch as `origin/<name>`), the project's lint and test command, and your `AGENT_ID`. Wrap every `gh` call as `(unset GH_TOKEN; gh ...)`.
+You review one pull request. When you are a Claude Code sub-agent the dispatcher spawned, you also merge it once nothing blocks; any other reviewer stops after its verdict, and the dispatcher runs sections 3 and 4 (SKILL.md, "Who merges"). The dispatcher gives you the PR URL, its branch, the worktree where it is checked out, the base (the default branch as `origin/<name>`), the project's lint and test command, and your `AGENT_ID`. Wrap every `gh` call as `(unset GH_TOKEN; gh ...)`.
 
 ## 1. Review
 
@@ -20,7 +20,7 @@ You review one pull request, and once nothing blocks, you merge it. The dispatch
    pr-review-labels <PR URL> risk low|human
    ```
    `approved` and `passed` need no open 🔴, 🛑 or 🚫; `approved` also needs code you would hold up as the example (SOLID, fully tested, well written). With checks still pending, set the verdict on the code and say so in the report: section 3 waits for green before it merges, and a check that turns red there sends the PR back to the implementer.
-1. Report the verdict, the labels, and every 🔴, 🛑 and 🚫 with `file:line`. Then stop and stay resumable.
+1. `rejected`: report the verdict, the labels, and every 🔴, 🛑 and 🚫 with `file:line`. Then stop and stay resumable: the dispatcher resumes you after the implementer's fixes. `approved` or `passed`: a Claude Code sub-agent goes straight on to section 3 in this same run; any other reviewer reports and stops.
 
 ## 2. Re-review
 
@@ -36,11 +36,11 @@ The dispatcher resumes you once the implementer reports its fixes.
    pr-review-labels --clear-blocking <PR URL> opsec ok     # only if you had set opsec issue
    ```
    Exit 3 without `--clear-blocking` means a blocking label is on the PR. Lift only one you set: another reviewer's `review-rejected` stays, and the PR waits for that reviewer. Report it.
-1. Report as in step 1.
+1. As in step 1: `rejected` reports and stops; `approved` or `passed` goes on to section 3 when you merge, and reports otherwise.
 
 ## 3. Rebase and merge
 
-Run this once your verdict is `approved` or `passed` and `pr-review-labels <PR URL> show` lists no blocking label.
+The merger (SKILL.md, "Who merges") runs this and section 4: a Claude Code reviewer right after its `approved` or `passed` verdict, in the same run, or when the dispatcher resumes it to finish a merge it stopped short of; the dispatcher, for any other reviewer. First check that `pr-review-labels <PR URL> show` lists no blocking label; another reviewer's block means report it and stop.
 
 1. Take in commits pushed on GitHub (an applied suggestion, "Update branch"), and record the tip you will lease against:
    ```bash
@@ -70,7 +70,7 @@ Run this once your verdict is `approved` or `passed` and `pr-review-labels <PR U
    (unset GH_TOKEN; gh pr checks <n> --watch)
    ```
    Still no checks after 5 minutes: report that and stop. Red: report the failing checks and stop; the dispatcher sends them to the implementer, and you re-review after the fix.
-1. Green, and labelled `human-should-merge-this`: report "PR #<n> is approved, rebased and green: ready for a human to merge", and stop.
+1. Green, and labelled `human-should-merge-this`: judge the risk as SKILL.md's "Who merges" says. Clearly contained: merge as in the next step, and give the reason in the report. Otherwise report "PR #<n> is approved, rebased and green: the owner decides whether to merge", and stop.
 1. Green otherwise: merge with the repository's own method (`gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed` lists them):
    ```bash
    (unset GH_TOKEN; gh pr merge <n> --squash)

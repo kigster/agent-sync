@@ -8,9 +8,9 @@ description: "How an implementer and a reviewer take one pull request from opene
 One pull request, two roles, each its own agent:
 
 - **Implementer**: builds the change, opens the PR, answers every review thread and fixes what the review proves wrong. It merges nothing and leaves every label the reviewer set.
-- **Reviewer**: reviews, posts the emoji review and the verdict, sets the verdict, opsec and risk labels, and once nothing blocks, rebases, waits for green CI, merges and verifies the merge.
+- **Reviewer**: reviews, posts the emoji review and the verdict, and sets the verdict, opsec and risk labels. A Claude Code reviewer also merges (see "Who merges").
 
-A **dispatcher** (the session that launched both, or the user) relays between them: findings go back to the same implementer, and the same reviewer re-reviews. Which agents to launch, on which models and in which worktrees, is the `multi-agent-work` skill.
+A **dispatcher** (the session that launched both, or the user) relays between them, and merges when the reviewer cannot: findings go back to the same implementer, and the same reviewer re-reviews. Which agents to launch, on which models and in which worktrees, is the `multi-agent-work` skill.
 
 Find your role and read its reference before your first step:
 
@@ -24,16 +24,27 @@ flowchart LR
   I[Implementer: build, push, open PR] --> R[Reviewer: start, emoji review, labels]
   R -->|rejected| F[Implementer: answer every thread, fix, push, review-addressed]
   F --> R
-  R -->|approved or passed| M[Reviewer: rebase, push with lease, green CI, merge, verify]
+  R -->|approved or passed| M[Merger: rebase, push with lease, green CI, merge, verify]
   M -->|red CI| F
 ```
 
 1. **Implementer** opens the PR, reports its URL and waits.
-1. **Reviewer** marks the review started, posts one review and a verdict comment, sets the labels, reports and waits.
+1. **Reviewer** marks the review started, posts one review and a verdict comment, and sets the labels. `rejected`: it reports and waits. `approved` or `passed`: a Claude Code reviewer goes straight on to step 4 in the same run; any other reviewer reports, and the dispatcher takes step 4.
 1. **Rejected:** the dispatcher sends the review to the same implementer. It answers every thread, fixes, pushes, adds `review-addressed` and reports. The dispatcher resumes the same reviewer, which re-reviews and lifts its own block once nothing blocks. After three rounds on one finding, the human decides.
-1. **Approved or passed:** the reviewer rebases onto the default branch, pushes with a lease, waits for CI, merges, verifies the merge and reports. Red CI goes back to step 3. A PR labelled `human-should-merge-this` stops before the merge: the reviewer reports it ready for the human.
+1. **Approved or passed:** the merger rebases onto the default branch, pushes with a lease, waits for green CI, merges and verifies the merge, as `references/reviewer.md` sections 3 and 4 say. Red CI goes back to step 3. On a `human-should-merge-this` PR the merger first makes the judgment call below.
 
-Done when the reviewer reports the merge verified on the default branch, or the PR ready for a human to merge.
+Done when the merger reports the merge verified on the default branch, or the owner has been asked about a `human-should-merge-this` PR.
+
+## Who merges
+
+- **The reviewer**, when it is a Claude Code sub-agent the dispatcher spawned: it goes on from an `approved` or `passed` verdict to the merge in the same run.
+- **The dispatcher**, when the reviewer is any other agent or bot (Codex, Copilot, CodeRabbit, another tool): once the PR is `approved` or `passed`, it runs the same rebase, lease push, green-CI wait, merge and tree verification.
+- The implementer never merges.
+
+`human-should-merge-this` marks a PR on an application running in production, or a risky PR on a Ruby gem: deploys or deploy configuration, database migrations, a public gem API or a release (version, gemspec, breaking change), security (authentication, permissions, secrets), or changes to stored data. The reviewer sets it with `risk human` for any of those. On such a PR the merger judges the risk:
+
+- **Clearly contained** (the change is small, covered by tests, and reversible by a revert): merge, and say in the report why the risk is contained.
+- **Otherwise:** stop at green and report the PR ready. The dispatcher asks the owner whether it may be merged, and merges only on a yes.
 
 ## Emoji review
 
@@ -62,7 +73,7 @@ The reviewer sets its labels with `~/.agents/bin/pr-review-labels` (`--help` for
 | `review-opsec-ok`         | `#0e8a16` | No exploitable hole, no leaked secret                               | Reviewer: `opsec ok`         | The reviewer's next opsec call                                                  |
 | `review-opsec-issue`      | `#FF9050` | A hole or a secret must be fixed                                    | Reviewer: `opsec issue`      | Only the reviewer who set it: `--clear-blocking <url> opsec ok`                 |
 | `low-risk-ai-mergeable`   | `#c2e0c6` | Merging is very unlikely to break production                        | Reviewer: `risk low`         | The reviewer's next risk call                                                   |
-| `human-should-merge-this` | `#c2e0c6` | High blast radius: a human merges it                                | Reviewer: `risk human`       | The reviewer's next risk call                                                   |
+| `human-should-merge-this` | `#c2e0c6` | Production or risky gem change: see "Who merges"                    | Reviewer: `risk human`       | The reviewer's next risk call                                                   |
 | `review-addressed`        | `#A2FF02` | Every thread answered, every blocking point fixed and pushed        | Implementer                  | The reviewer, when it starts the re-review                                      |
 | `conflicts-resolved`      | `#008B75` | Conflicts with the base were resolved on the branch                 | Whoever resolved them        | Nobody                                                                          |
 
