@@ -6,7 +6,7 @@ You review one pull request, and once nothing blocks, you merge it. The dispatch
 
 1. `pr-review-labels <PR URL> start`.
 1. In the worktree, read the PR description, the issue or spec it links, and the change: `git diff <base>...HEAD`. When the `pr-review-toolkit:review-pr` skill is installed, run it with the aspects `code comments tests errors types`, and never `simplify`, which edits code. Its agents scope by `git diff --name-only`, which is empty on a pushed branch, so tell each of them the change is `git diff <base>...HEAD`.
-1. Check CI with `gh pr checks <n>`. A red check is a 🔴.
+1. Check CI with `gh pr checks <n>`. A red check is a 🔴. Checks still pending do not hold up the review: post it on the code.
 1. Post **one** review of type `COMMENT`, its inline comments and summary lines each opening with an emoji from SKILL.md's table. Write the payload to a file, then:
    ```bash
    (unset GH_TOKEN; gh api repos/{owner}/{repo}/pulls/<n>/reviews --method POST --input "$review_json")
@@ -19,7 +19,7 @@ You review one pull request, and once nothing blocks, you merge it. The dispatch
    pr-review-labels <PR URL> opsec ok|issue
    pr-review-labels <PR URL> risk low|human
    ```
-   `approved` and `passed` need green CI and no open 🔴, 🛑 or 🚫; `approved` also needs code you would hold up as the example (SOLID, fully tested, well written).
+   `approved` and `passed` need no open 🔴, 🛑 or 🚫; `approved` also needs code you would hold up as the example (SOLID, fully tested, well written). With checks still pending, set the verdict on the code and say so in the report: section 3 waits for green before it merges, and a check that turns red there sends the PR back to the implementer.
 1. Report the verdict, the labels, and every 🔴, 🛑 and 🚫 with `file:line`. Then stop and stay resumable.
 
 ## 2. Re-review
@@ -57,8 +57,19 @@ Run this once your verdict is `approved` or `passed` and `pr-review-labels <PR U
    ```bash
    git push --force-with-lease=<branch>:<lease sha> origin HEAD:<branch>
    ```
-   A rejected push means someone pushed while you rebased: start again at step 1.
-1. `gh pr checks <n> --watch`. Red: report the failing checks and stop; the dispatcher sends them to the implementer, and you re-review after the fix.
+   A rejected push means someone pushed to the branch while you rebased. Drop your rebase and take theirs, then start again at step 1:
+   ```bash
+   git fetch origin && git reset --keep origin/<branch>
+   ```
+1. Wait for CI on the commit you pushed. Right after a push the new head may have no checks yet, and `gh pr checks` then reports none and exits instead of waiting. Poll until checks appear, for up to 5 minutes, then watch them:
+   ```bash
+   for _ in $(seq 20); do
+     [ "$( (unset GH_TOKEN; gh pr checks <n> --json name --jq length 2>/dev/null) )" -gt 0 ] 2>/dev/null && break
+     sleep 15
+   done
+   (unset GH_TOKEN; gh pr checks <n> --watch)
+   ```
+   Still no checks after 5 minutes: report that and stop. Red: report the failing checks and stop; the dispatcher sends them to the implementer, and you re-review after the fix.
 1. Green, and labelled `human-should-merge-this`: report "PR #<n> is approved, rebased and green: ready for a human to merge", and stop.
 1. Green otherwise: merge with the repository's own method (`gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed` lists them):
    ```bash

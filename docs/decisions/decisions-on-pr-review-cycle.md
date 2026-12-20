@@ -13,14 +13,15 @@ The `pr-review-cycle` skill (`resources/skills/pr-review-cycle/`) is the single 
 
 - The implementer builds in its own worktree, claims files with `alock`, fixes spec-first, opens the PR, and answers every review thread. It never merges and never removes a reviewer's label.
 - The reviewer posts one review of type `COMMENT` in the emoji style and a verdict comment (`✅✅✅✅✅` or `❌❌❌❌❌` with the blocking items), and sets the verdict, opsec and risk labels through `pr-review-labels`.
-- On `approved` or `passed`, the reviewer rebases onto the default branch, pushes only the PR branch with `--force-with-lease=<branch>:<sha>` against the tip it fetched, waits for green CI, merges, and verifies that every file the branch changed reached the default branch as the branch had it.
+- A verdict may be posted while checks are pending; the merge waits for green, and a check that turns red goes back to the implementer.
+- On `approved` or `passed`, the reviewer rebases onto the default branch, pushes only the PR branch with `--force-with-lease=<branch>:<sha>` against the tip it fetched (a rejected lease: fetch, `reset --keep` to the new tip, start over), waits for green CI, merges, and verifies that every file the branch changed reached the default branch as the branch had it.
 - A PR labelled `human-should-merge-this` stops at green: the reviewer reports it ready, and a human merges.
 - The dispatcher routes findings back to the same implementer and resumes the same reviewer. After three rounds on one finding, the human decides.
 
 ## Labels
 
 - The reviewer owns every `pr-review-labels` label. Only the reviewer who set `review-rejected` or `review-opsec-issue` lifts it, with `--clear-blocking`.
-- The implementer adds `review-addressed` (`#A2FF02`) once every thread is answered and every fix pushed, and `conflicts-resolved` (`#008B75`) after resolving conflicts, creating either when missing.
+- The implementer adds `review-addressed` (`#A2FF02`) once every thread is answered and every fix pushed, whatever the verdict, and `conflicts-resolved` (`#008B75`) after resolving conflicts, creating either when missing.
 - The reviewer takes `review-addressed` off when it starts a re-review, so the label always describes the latest round.
 
 ## Which pull requests the implementer answers
@@ -46,7 +47,7 @@ The `pr-review-cycle` skill (`resources/skills/pr-review-cycle/`) is the single 
 - Rebutted: the evidence (a spec, test or measurement), the code unchanged, and the thread left open for the reviewer or the human.
 - A question needing no code change: answered, left open.
 - Review summaries and conversation comments: one PR-level reply quoting each point with its verdict.
-- A review body or comment matching `/Review limit reached/` or `/Review skipped/` is a bot notice, not a review: it needs no answer and does not mark a PR reviewed. CodeRabbit's walkthrough is a review. The filter is `notice` in `scripts/pr-reviews`.
+- A review body or comment matching `/Review limit reached/`, `/Review skipped/` or `/insufficient remaining quota/` (Copilot) is a bot notice, not a review: it needs no answer and does not mark a PR reviewed. CodeRabbit's walkthrough is a review. The filter is `notice` in `scripts/pr-reviews`.
 
 ## Evidence
 
