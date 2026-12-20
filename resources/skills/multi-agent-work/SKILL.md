@@ -44,39 +44,65 @@ flowchart LR
 
 ## 4. Start every task in a fresh worktree
 
-Every task gets its own worktree at `<primary>/.worktrees/<branch without its first "prefix/", other "/" as "-">`, cut from the default branch. The primary checkout is the first entry of `git worktree list`, and its `.gitignore` must ignore `.worktrees/`.
+Every task gets its own worktree at `<primary>/.worktrees/<branch without its first "prefix/", other "/" as "-">`, cut from the default branch. The primary checkout is the first entry of `git worktree list`, and its `.gitignore` must ignore `.worktrees/`. It is pulled with `--ff-only` only when it is clean (ignored files aside) and on the default branch; otherwise it is only fetched, with the reason printed. Its branch is never switched.
 
 Preferred: `~/.agents/bin/create-worktree <words>` (prints only the worktree path; `-n` previews; `--branch`, `--base`, `--no-setup`). Its progress on STDERR names the branch and base; `git -C <path> branch --show-current` gives the branch again.
 
-Without it, run this from any checkout of the project as one Bash call, since variables do not survive between calls. Replace both placeholders. Keep the words short: past 50 characters, prefix included, `create-branch-name` loops forever and `timeout` stops it. To name the branch yourself, replace the two `create-branch-name` lines with `branch=<prefix>/<name>`.
+Without it, run this from any checkout of the project as one Bash call, since variables do not survive between calls. Replace both placeholders. Keep the words short: past 50 characters, prefix included, `create-branch-name` loops forever and `timeout` stops it. To name the branch yourself, leave `task_words` empty and set `branch=<prefix>/<name>`.
 
 ```bash
-cd <any checkout of the project> || exit 1
-primary=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
-[[ -d $primary ]] || exit 1
+fail() { echo "worktree: $*" >&2; exit 1; }
+cd <any checkout of the project> || fail "no such checkout"
+task_words=(<2-4 short words>)
+branch=
+primary=$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10); exit}')
+[[ -d $primary ]] || fail "not inside a git repository"
+# The base: origin's default branch, else origin/main, else origin/master. Local main or master only without an origin.
 if git -C "$primary" remote get-url origin >/dev/null 2>&1; then
   git -C "$primary" fetch -q origin 2>/dev/null || echo "warning: could not fetch origin; using the refs already here" >&2
+  # fetch never updates origin/HEAD after the remote renames its default, and older git never creates it.
+  git -C "$primary" remote set-head origin --auto >/dev/null 2>&1 || true
+  origin_head=$(git -C "$primary" symbolic-ref -q --short refs/remotes/origin/HEAD)
+  candidates=(${origin_head:+"$origin_head"} origin/main origin/master)
+else
+  candidates=(main master)
 fi
-# The base: origin/HEAD's branch, else origin/main, else the local default branch.
 base=
-for ref in "$(git -C "$primary" symbolic-ref -q --short refs/remotes/origin/HEAD)" origin/main main master \
-  "$(git -C "$primary" symbolic-ref -q --short HEAD)"; do
-  [[ -n $ref ]] && git -C "$primary" rev-parse -q --verify "$ref^{commit}" >/dev/null && { base=$ref; break; }
+for ref in "${candidates[@]}"; do
+  git -C "$primary" rev-parse -q --verify "$ref^{commit}" >/dev/null && { base=$ref; break; }
 done
-[[ -n $base ]] || exit 1
-branch=$(timeout 10 ~/.agents/bin/create-branch-name <2-4 short words> </dev/null 2>/dev/null) ||
-  { echo "create-branch-name failed: use fewer, shorter words" >&2; exit 1; }
-git check-ref-format --branch "$branch" >/dev/null || exit 1
+[[ -n $base ]] || fail "no default branch among: ${candidates[*]}; cut from an explicit base (create-worktree --base <ref>)"
+# Pull the primary only when it is clean and on the default branch. Never switch its branch.
+if [[ $base == origin/* ]]; then
+  current=$(git -C "$primary" branch --show-current)
+  if [[ -n $(git -C "$primary" status --porcelain) ]]; then
+    echo "not pulling $primary: it has uncommitted or untracked changes" >&2
+  elif [[ $current != "${base#origin/}" ]]; then
+    echo "not pulling $primary: it is on ${current:-a detached HEAD}, not ${base#origin/}" >&2
+  else
+    git -C "$primary" pull -q --ff-only origin "${base#origin/}" || echo "warning: pull --ff-only failed in $primary" >&2
+  fi
+fi
+if [[ -z $branch ]]; then
+  branch=$(timeout 10 ~/.agents/bin/create-branch-name "${task_words[@]}" </dev/null 2>/dev/null)
+  case $? in
+    0) ;;
+    124) fail "create-branch-name timed out: the name passed 50 characters; use fewer, shorter words" ;;
+    127) fail "timeout or create-branch-name is not installed; install coreutils, or set branch=<prefix>/<name>" ;;
+    *) fail "create-branch-name failed" ;;
+  esac
+fi
+git check-ref-format --branch "$branch" >/dev/null 2>&1 || fail "not a valid branch name: '$branch'"
 dir=${branch#*/}
 worktree="$primary/.worktrees/${dir//\//-}"
-git -C "$primary" show-ref -q --verify "refs/heads/$branch" && { echo "branch exists: $branch" >&2; exit 1; }
-[[ ! -e $worktree ]] || { echo "path exists: $worktree" >&2; exit 1; }
+git -C "$primary" show-ref -q --verify "refs/heads/$branch" && fail "branch exists: $branch"
+[[ ! -e $worktree ]] || fail "path exists: $worktree"
 if ! git -C "$primary" check-ignore -q .worktrees/; then
   [[ -s $primary/.gitignore && -n $(tail -c 1 "$primary/.gitignore") ]] && echo >>"$primary/.gitignore"
   printf '# Git worktrees made by create-worktree\n.worktrees/\n' >>"$primary/.gitignore"
   echo "added .worktrees/ to $primary/.gitignore: ask the user to commit it" >&2
 fi
-git -C "$primary" worktree add -q --no-track -b "$branch" "$worktree" "$base" || exit 1
+git -C "$primary" worktree add -q --no-track -b "$branch" "$worktree" "$base" || fail "git worktree add failed"
 ~/.agents/bin/setup-worktree -q "$worktree" || echo "warning: setup-worktree failed; run it by hand" >&2
 if [[ -f $worktree/.envrc ]] && command -v direnv >/dev/null; then direnv allow "$worktree"; fi
 echo "branch=$branch worktree=$worktree base=$base"
