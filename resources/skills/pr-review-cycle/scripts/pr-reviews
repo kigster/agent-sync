@@ -16,7 +16,7 @@
 #   - a review body or conversation comment needs one when someone else posted
 #     it after our latest conversation comment.
 # Bot notices that a review did not happen ("Review limit reached", "Review
-# skipped") are not reviews: they need no answer and do not count as one.
+# skipped", Copilot's "insufficient remaining quota") are not reviews: they need no answer and do not count as one.
 # A PR named on the command line that is no longer open reports "merged" or
 # "closed": a push to its branch would succeed and land where nobody looks.
 # A PR is "unreviewed" when nobody else has reviewed, commented or opened a
@@ -66,7 +66,7 @@ GRAPHQL
 
 # Reduces one pullRequest object to what an agent acts on.
 read -r -d '' SUMMARY <<'JQ' || true
-def notice: (.body // "") | test("Review limit reached|Review skipped");
+def notice: (.body // "") | test("Review limit reached|Review skipped|insufficient remaining quota");
 .data.repository.pullRequest as $pr
 | ([$pr.comments.nodes[] | select(.author.login == $me) | .createdAt] | max // "") as $answered_at
 | ([$pr.reviewThreads.nodes[]
