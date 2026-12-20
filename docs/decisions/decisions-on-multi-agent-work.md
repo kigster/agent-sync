@@ -10,7 +10,7 @@ The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries thes
 
 ## Routing
 
-- A project uses OpenLanes when its root has `.openlanes/config.yml`. Then decisions become plans and the factory builds them, unless the owner overrides it for the session.
+- A project uses OpenLanes when its root has `.openlanes/config.yml`, or the legacy `.openlanes.yml` that openlanes still reads. Then decisions become plans and the factory builds them, unless the owner overrides it for the session.
 - Otherwise each task runs the build-review loop.
 
 ## The build-review loop
@@ -18,7 +18,7 @@ The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries thes
 - The builder runs on the cheapest model that can do the task. The reviewer is stronger: Opus by default, and Fable only with the owner's yes.
 - Rejections loop between the same builder and reviewer. After three rounds on one finding, the owner is brought in.
 - Only the reviewer who rejected lifts `review-rejected`. The builder adds `review-addressed`.
-- On approval the reviewer rebases, pushes with `--force-with-lease` and waits for CI. The dispatcher stops the builder and merges.
+- On approval the reviewer rebases, pushes with `--force-with-lease --force-if-includes` and waits for CI. The dispatcher stops the builder and merges.
 
 ## Worktrees and locks
 
@@ -28,7 +28,8 @@ The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries thes
 
 ## Capacity
 
-- At most CPUs minus 2 builders and worktrees at once: 14 on a 16-CPU MacBook.
+- At most CPUs minus 2 builders and worktrees at once, across every session on the machine: 14 on a 16-CPU MacBook.
+- One Claude Code session runs one agent at a time, because a sub-agent writes only in its session's current worktree. Builders run side by side only in separate sessions.
 - Above a 1-minute load average of 150, or under 50 GB of free disk, nothing new launches and the agents using the most CPU stop.
 
 ## Rejected alternatives
