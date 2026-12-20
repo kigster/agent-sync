@@ -24,7 +24,7 @@ node -p 'require("./package.json").version'       # version
 node -p 'require("./package.json").license'       # license
 ```
 
-`package.json` has no long description: `info` takes it from the README.
+`description` in `package.json` is one line and there is no longer field, so `info` prints it as the summary and takes the longer description from the README (the `awk` in SKILL.md).
 
 ## Recipes
 

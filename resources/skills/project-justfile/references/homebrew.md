@@ -2,7 +2,7 @@
 
 `just homebrew` prints, on STDOUT, the part of a Homebrew formula that changes with each release: `url`, `sha256`, `version`, `license`, the dependencies and the install method. The user pastes it into a formula in their tap. Formulas only: casks are out of scope.
 
-It describes the GitHub tarball of tag `v<version>`, with the version read from the manifest and the repository from `git remote get-url origin`. When that tag is not on the remote, it prints why on STDERR and exits 1, because a checksum of a tarball GitHub cannot serve would be a lie.
+It describes the GitHub tarball of tag `v<version>`, with the version read from the manifest and the repository from `git remote get-url origin`. When the repository has no `origin`, or the tag is not on it, the recipe prints why on STDERR and exits 1, because a checksum of a tarball GitHub cannot serve would be a lie.
 
 ## The recipe
 
@@ -16,7 +16,10 @@ homebrew:
     version=$(<version command>)
     license=$(<license command>)
     tag="v${version}"
-    remote=$(git remote get-url origin)
+    if ! remote=$(git remote get-url origin 2>/dev/null); then
+      echo "homebrew: this repository has no origin remote" >&2
+      exit 1
+    fi
     repo=$(sed -E 's#^(git@|ssh://git@|https://)github\.com[:/]##; s#\.git$##' <<<"$remote")
     if [[ "$repo" == "$remote" ]]; then
       echo "homebrew: origin is not a GitHub repository: ${remote}" >&2

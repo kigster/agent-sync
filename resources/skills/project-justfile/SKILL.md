@@ -108,7 +108,7 @@ info:
     printf '%s%s%s\n\n%s\n' "$bold" "$summary" "$reset" "$description"
 ```
 
-The summary comes from the manifest's short field. The description comes from its long field when that differs from the summary, otherwise from the README: the first paragraph that is not a heading, badge, HTML or code, and not the summary itself:
+The summary comes from the manifest's short field. The description comes from its long field when that differs from the summary. A manifest with only a one-line description (`Cargo.toml`, `package.json`) leaves the longer text to the README, and so does `go.mod`, which has none. The README's text is its first paragraph that is not a heading, badge, HTML or code, and not the summary itself:
 
 ````bash
 awk -v skip="$summary" '
@@ -142,7 +142,7 @@ Done when every line below holds:
 
 ## 6. Report
 
-A table of the eight standard recipes with each one's verdict and command, then every clash, then any file created besides the justfile:
+A table of the eight standard recipes with each one's verdict and command, then every clash, then any file created besides the justfile. When a kept recipe falls short of the standard without clashing (a kept `test`, `lint` or `dev` that takes no `*args`), leave it as it is and say what it lacks in the report:
 
 | Recipe    | Verdict                   | Runs                                 |
 | --------- | ------------------------- | ------------------------------------ |

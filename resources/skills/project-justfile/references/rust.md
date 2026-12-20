@@ -20,7 +20,7 @@ field() {
 summary=$(field description)   # also: field version, field license
 ```
 
-`pwd -P`, not `$PWD`: cargo reports the resolved path, so under a symlinked directory (`/tmp` on macOS) `$PWD` matches nothing and every field comes back empty. `Cargo.toml` has no long description: `info` takes it from the README. A license expression such as `MIT OR Apache-2.0` becomes `license any_of: ["MIT", "Apache-2.0"]` in the formula.
+`pwd -P`, not `$PWD`: cargo reports the resolved path, so under a symlinked directory (`/tmp` on macOS) `$PWD` matches nothing and every field comes back empty. `description` in `Cargo.toml` is one line and there is no longer field, so `info` prints it as the summary and takes the longer description from the README named by `readme` (the `awk` in SKILL.md). A license expression such as `MIT OR Apache-2.0` becomes `license any_of: ["MIT", "Apache-2.0"]` in the formula.
 
 ## Recipes
 

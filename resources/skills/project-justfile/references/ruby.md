@@ -61,3 +61,5 @@ The CLI runs `exe/<cli>` from the checkout, never the copy a `gem install` put o
 ## Brewfile
 
 `brew "just"`, plus `brew "rbenv"` and `brew "ruby-build"` when the repository has a `.ruby-version`.
+
+RuboCop lints a `Brewfile` as Ruby, so in a project that uses RuboCop a new `Brewfile` starts with `# frozen_string_literal: true` and a blank line.
