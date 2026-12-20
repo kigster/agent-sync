@@ -20,4 +20,5 @@ Gem::Specification.new do |spec|
   spec.bindir = "exe"
   spec.executables = ["ledgerline"]
   spec.require_paths = ["lib"]
+  spec.metadata["rubygems_mfa_required"] = "true"
 end
