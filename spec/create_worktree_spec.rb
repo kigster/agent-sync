@@ -254,6 +254,57 @@ RSpec.describe "resources/bin/create-worktree" do
       end
     end
 
+    context "with --base naming a branch another clone pushed after the clone" do
+      let(:options) { %w[--base origin/newfeat] }
+
+      before do
+        other = File.join(root, "other")
+        git(root, "clone", "-q", origin, other)
+        git(other, "checkout", "-q", "-b", "newfeat")
+        File.write(File.join(other, "newfeat.txt"), "new\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "newfeat")
+        git(other, "push", "-q", "origin", "newfeat")
+      end
+
+      it "cuts from the fetched branch while the primary is clean on main" do
+        result
+        expect(File).to exist(File.join(worktree, "newfeat.txt"))
+      end
+    end
+
+    context "with --base naming a branch another clone later updated" do
+      let(:options) { %w[--base origin/release] }
+
+      before do
+        git(main, "push", "-q", "origin", "main:release")
+        git(main, "fetch", "-q", "origin")
+        other = File.join(root, "other2")
+        git(root, "clone", "-q", "-b", "release", origin, other)
+        File.write(File.join(other, "release-update.txt"), "update\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "release update")
+        git(other, "push", "-q", "origin", "release")
+      end
+
+      it "cuts from the updated commit, not the stale one" do
+        result
+        expect(File).to exist(File.join(worktree, "release-update.txt"))
+      end
+    end
+
+    context "when only the script's own .gitignore line is uncommitted" do
+      before do
+        run("fix", "first", "thing")
+        push_from_another_clone
+      end
+
+      it "still fast-forwards the primary" do
+        run("fix", "second", "thing")
+        expect(git(main, "rev-parse", "main")).to eq(git(origin, "rev-parse", "main"))
+      end
+    end
+
     context "when the pull cannot fast-forward" do
       before do
         File.write(File.join(main, "local.txt"), "local\n")
@@ -261,7 +312,7 @@ RSpec.describe "resources/bin/create-worktree" do
         git(main, "commit", "-qm", "diverge")
       end
 
-      its(:err) { is_expected.to match(/pull failed: .*fetching instead/) }
+      its(:err) { is_expected.to match(/could not fast-forward main: (?!hint:).+/) }
       its(:out) { is_expected.to eq("#{worktree}\n") }
     end
 
@@ -424,7 +475,7 @@ RSpec.describe "resources/bin/create-worktree" do
     before { push_from_another_clone }
 
     its(:out) { is_expected.to eq("") }
-    its(:err) { is_expected.to include("alan/fix-login-bug", worktree, "origin/main", "would add .worktrees/", "would pull main") }
+    its(:err) { is_expected.to include("alan/fix-login-bug", worktree, "origin/main", "would add .worktrees/", "would fetch origin and fast-forward main") }
 
     it "changes no file, branch, remote ref or FETCH_HEAD" do
       expect { result }.not_to(change { snapshot })
@@ -433,7 +484,7 @@ RSpec.describe "resources/bin/create-worktree" do
     context "when the primary is dirty" do
       before { File.write(File.join(main, "scratch.txt"), "wip\n") }
 
-      its(:err) { is_expected.to include("would fetch origin, not pull: the primary checkout has uncommitted changes") }
+      its(:err) { is_expected.to include("would fetch origin (not fast-forwarding: the primary checkout has uncommitted changes)") }
     end
 
     context "with --quiet" do
