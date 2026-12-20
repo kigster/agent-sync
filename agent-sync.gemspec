@@ -22,9 +22,12 @@ Gem::Specification.new do |spec|
   spec.metadata["rubygems_mfa_required"] = "true"
 
   # Only what runs or gets installed: the library, the executables, and
-  # resources/, which holds everything copied into ~/.agents.
+  # resources/, which holds everything copied into ~/.agents. A skill's evals/
+  # (test prompts and fixture repositories) stay in the repository.
   spec.files = IO.popen(%w[git ls-files -z], chdir: __dir__, err: IO::NULL) do |ls|
     ls.readlines("\x0", chomp: true).select do |f|
+      next false if f.match?(%r{\Aresources/skills/[^/]+/evals/})
+
       f.start_with?("lib/", "exe/", "resources/skills/", "resources/bin/", "resources/profile/") ||
         %w[README.md LICENSE.txt CHANGELOG.md resources/config/AGENTS.md
            resources/configuration.example.yml resources/configuration.schema.json].include?(f)

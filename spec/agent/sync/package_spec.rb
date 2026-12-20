@@ -58,6 +58,8 @@ RSpec.describe "the packaged gem" do
   it { is_expected.to include("resources/config/AGENTS.md", "resources/configuration.example.yml") }
   it { is_expected.to include("resources/profile/.nsync.yml", "resources/profile/config/AGENTS.md") }
   it("ships every skill in the repository") { is_expected.to include(*Dir.glob("resources/skills/*/SKILL.md")) }
+  it("ships every skill's references") { is_expected.to include(*Dir.glob("resources/skills/*/references/*.md")) }
+  it("ships no skill evals") { expect(files.grep(%r{\Aresources/skills/[^/]+/evals/})).to be_empty }
 
   it "ships no configuration, secrets file, key or context outside the profile template" do
     expect(files.grep(%r{(\A|/)(configuration\.yml|\.env(\.[^/]*)?|[^/]*\.(key|pem))\z|\Aresources/context/})).to be_empty
