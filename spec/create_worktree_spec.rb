@@ -33,6 +33,7 @@ RSpec.describe "resources/bin/create-worktree" do
   let(:git_config_global) { File::NULL }
   let(:with_origin) { true }
   let(:seed_options) { {} }
+  let(:local_default) { "main" }
   let(:default_branch) { "main" }
   let(:gitignore) { File.join(main, ".gitignore") }
   let(:git_env) do
@@ -78,16 +79,16 @@ RSpec.describe "resources/bin/create-worktree" do
 
   def seed_local
     FileUtils.mkdir_p(main)
-    git(main, "init", "-q", "-b", "main")
+    git(main, "init", "-q", "-b", local_default)
     File.write(gitignore, ".env\n")
     git(main, "add", "-A")
     git(main, "commit", "-qm", "seed")
   end
 
-  def push_from_another_clone
-    other = File.join(root, "other")
+  def push_from_another_clone(name = "other")
+    other = File.join(root, name)
     git(root, "clone", "-q", origin, other)
-    File.write(File.join(other, "remote.txt"), "remote\n")
+    File.write(File.join(other, "remote.txt"), "remote #{name}\n")
     git(other, "add", "-A")
     git(other, "commit", "-qm", "remote")
     git(other, "push", "-q", "origin", default_branch)
@@ -258,7 +259,7 @@ RSpec.describe "resources/bin/create-worktree" do
       let(:options) { %w[--base origin/newfeat] }
 
       before do
-        other = File.join(root, "other")
+        other = File.join(root, "other-feature")
         git(root, "clone", "-q", origin, other)
         git(other, "checkout", "-q", "-b", "newfeat")
         File.write(File.join(other, "newfeat.txt"), "new\n")
@@ -296,7 +297,7 @@ RSpec.describe "resources/bin/create-worktree" do
     context "when only the script's own .gitignore line is uncommitted" do
       before do
         run("fix", "first", "thing")
-        push_from_another_clone
+        push_from_another_clone("other-late")
       end
 
       it "still fast-forwards the primary" do
@@ -606,20 +607,58 @@ RSpec.describe "resources/bin/create-worktree" do
       its(:out) { is_expected.to eq("#{worktree}\n") }
     end
 
-    context "with an origin default we cannot guess, and a local main ahead of it" do
+    context "with an unconventional default and a local main ahead of it" do
       let(:default_branch) { "trunk" }
 
       before do
         git(main, "branch", "main")
+        File.write(File.join(main, "local-main.txt"), "x\n")
+      end
+
+      it "asks the remote for its default and cuts from it" do
         result
+        expect(File).to exist(File.join(worktree, "tracked.txt"))
       end
 
-      its(:err) { is_expected.to include('pass --base REF') }
+      it "does not cut from the local main" do
+        result
+        expect(git(worktree, "rev-parse", "HEAD")).to eq(git(main, "rev-parse", "origin/trunk"))
+      end
+    end
+
+    context "with an unreachable origin and no origin/HEAD, main or master" do
+      let(:default_branch) { "trunk" }
+
+      before do
+        git(main, "branch", "main")
+        git(main, "remote", "set-url", "origin", File.join(root, "gone.git"))
+      end
+
+      its(:err) { is_expected.to include("pass --base REF") }
       its(:exitstatus) { is_expected.to eq(1) }
+    end
+  end
 
-      it "does not cut from the local branch" do
-        expect(File).not_to exist(worktree)
-      end
+  context "when the remote renamed its default branch from master to main" do
+    let(:default_branch) { "master" }
+
+    before do
+      other = File.join(root, "renamer")
+      git(root, "clone", "-q", origin, other)
+      git(other, "checkout", "-q", "-b", "main")
+      File.write(File.join(other, "main-only.txt"), "main\n")
+      git(other, "add", "-A")
+      git(other, "commit", "-qm", "main")
+      git(other, "push", "-q", "origin", "main")
+      git(origin, "symbolic-ref", "HEAD", "refs/heads/main")
+      git(origin, "branch", "-q", "-D", "master")
+    end
+
+    its(:out) { is_expected.to eq("#{worktree}\n") }
+
+    it "cuts from the new default branch, not the deleted master" do
+      result
+      expect(File).to exist(File.join(worktree, "main-only.txt"))
     end
   end
 
@@ -628,6 +667,21 @@ RSpec.describe "resources/bin/create-worktree" do
 
     its(:out) { is_expected.to eq("#{worktree}\n") }
     its(:err) { is_expected.to include("no origin remote") }
+
+    context "when the default is trunk and the primary is on a feature branch" do
+      let(:local_default) { "trunk" }
+
+      before do
+        git(main, "checkout", "-q", "-b", "feature/wip")
+        File.write(File.join(main, "wip.txt"), "wip\n")
+        git(main, "add", "-A")
+        git(main, "commit", "-qm", "wip")
+      end
+
+      its(:err) { is_expected.to include("pass --base REF") }
+      its(:exitstatus) { is_expected.to eq(1) }
+      its(:out) { is_expected.to eq("") }
+    end
 
     context "with --dry-run" do
       let(:options) { %w[-n] }

@@ -18,12 +18,13 @@
 #
 # What it does, in order:
 #
-#   1. Brings origin up to date. When the primary checkout is clean and on
-#      origin's default branch it runs `git pull --ff-only`; otherwise it only
-#      fetches, and says why it did not pull. It never switches the primary's
+#   1. Fetches origin in full. When the primary checkout is clean (apart from
+#      this script's own .gitignore line) and on origin's default branch, it
+#      also fast-forwards that branch with `git merge --ff-only`; otherwise it
+#      says why it did not. It never switches the primary's
 #      branch. Skipped with a note when there is no origin remote. Under
 #      --dry-run it does neither, uses the refs already here, and reports
-#      "would pull" or "would fetch".
+#      "would fetch and fast-forward" or "would fetch".
 #   2. Picks the base: --base, else origin/HEAD, origin/main or origin/master.
 #      With an origin and none of those, it stops and asks for --base. Local
 #      branches are considered only when there is no origin at all.
@@ -156,14 +157,35 @@ origin_default_ref() {
   return 0
 }
 
-# Decide how to bring origin up to date. Pull only when it cannot disturb
-# anything: the primary is clean and already on the default branch. Everything
-# else fetches, and the reason is kept so it can be reported.
-HAS_ORIGIN=0
-SYNC_PLAN="none"
-SYNC_WHY=""
-if git -C "$PRIMARY" remote get-url origin >/dev/null 2>&1; then
-  HAS_ORIGIN=1
+# True when the primary has no changes except the .worktrees/ lines this script
+# itself appended to .gitignore. Without this, its own first run would make the
+# primary look dirty and block every later fast-forward.
+primary_is_clean() {
+  local status added line
+  status="$(git -C "$PRIMARY" status --porcelain)"
+  [[ -n "$status" ]] || return 0
+  case "$status" in
+    " M .gitignore")
+      added="$(git -C "$PRIMARY" diff -U0 -- .gitignore | awk '/^[-+]/ && !/^(\+\+\+|---)/')"
+      while IFS= read -r line; do
+        [[ "$line" == "+# Git worktrees made by create-worktree" || "$line" == "+.worktrees/" ]] || return 1
+      done <<<"$added"
+      ;;
+    "?? .gitignore")
+      [[ "$(cat "$PRIMARY/.gitignore")" == $'# Git worktrees made by create-worktree\n.worktrees/' ]] || return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Decide how to bring origin up to date. Origin is always fetched in full, so
+# any --base origin/<branch> is current. The default branch is also
+# fast-forwarded, but only when that cannot disturb anything: the primary is
+# clean and already on it. The reason for not doing so is kept for the report.
+# Sets DEFAULT_BRANCH, CURRENT_BRANCH, SYNC_PLAN and SYNC_WHY from the refs as
+# they are now. It runs once for the report and again after the fetch, because
+# a fetch can change which branch is the default.
+plan_sync() {
   DEFAULT_BRANCH="$(origin_default_ref)"
   DEFAULT_BRANCH="${DEFAULT_BRANCH#origin/}"
   CURRENT_BRANCH="$(git -C "$PRIMARY" symbolic-ref --short -q HEAD || true)"
@@ -172,36 +194,54 @@ if git -C "$PRIMARY" remote get-url origin >/dev/null 2>&1; then
     SYNC_WHY="origin's default branch is not known yet"
   elif [[ "$CURRENT_BRANCH" != "$DEFAULT_BRANCH" ]]; then
     SYNC_WHY="the primary checkout is on ${CURRENT_BRANCH:-a detached HEAD}, not $DEFAULT_BRANCH"
-  elif [[ -n "$(git -C "$PRIMARY" status --porcelain)" ]]; then
+  elif ! primary_is_clean; then
     SYNC_WHY="the primary checkout has uncommitted changes"
   else
-    SYNC_PLAN="pull"
+    SYNC_PLAN="fast-forward"
   fi
+}
+
+HAS_ORIGIN=0
+SYNC_PLAN="none"
+SYNC_WHY=""
+DEFAULT_BRANCH=""
+if git -C "$PRIMARY" remote get-url origin >/dev/null 2>&1; then
+  HAS_ORIGIN=1
+  plan_sync
 else
   note "no origin remote, skipping fetch"
 fi
 
-# --dry-run changes nothing, and both a fetch and a pull move refs and write
-# FETCH_HEAD. It reports the plan instead and uses the refs already here.
+# The most useful line of a failed git command: its fatal: or error: line,
+# not the hint: lines that come first.
+git_reason() {
+  local reason
+  reason="$(printf '%s\n' "$1" | grep -E '^(fatal|error):' | head -1 || true)"
+  [[ -n "$reason" ]] || reason="$(printf '%s\n' "$1" | grep -v '^hint:' | head -1 || true)"
+  printf '%s' "${reason:-no reason given}"
+}
+
+# --dry-run changes nothing: a fetch moves refs/remotes and writes FETCH_HEAD.
+# It reports the plan instead and uses the refs already here.
 if [[ $DRY_RUN -eq 0 && $SYNC_PLAN != "none" ]]; then
   # No terminal prompt: a credential question would stall the whole script.
   export GIT_TERMINAL_PROMPT=0
-  if [[ $SYNC_PLAN == "pull" ]]; then
-    if pull_error="$(git -C "$PRIMARY" pull -q --ff-only origin "$DEFAULT_BRANCH" 2>&1 </dev/null)"; then
-      note "pulled $DEFAULT_BRANCH (fast-forward only)"
-      SYNC_PLAN="done"
+  if fetch_error="$(git -C "$PRIMARY" fetch -q origin 2>&1 </dev/null)"; then
+    # A remote that renamed its default branch leaves origin/HEAD pointing at
+    # the old one. Ask the remote again, then plan from the corrected refs.
+    git -C "$PRIMARY" remote set-head origin --auto >/dev/null 2>&1 || true
+    plan_sync
+    if [[ $SYNC_PLAN == "fast-forward" ]]; then
+      if merge_error="$(git -C "$PRIMARY" merge -q --ff-only "origin/$DEFAULT_BRANCH" 2>&1 </dev/null)"; then
+        note "fetched origin and fast-forwarded $DEFAULT_BRANCH"
+      else
+        warn "could not fast-forward $DEFAULT_BRANCH: $(git_reason "$merge_error")"
+      fi
     else
-      warn "pull failed: ${pull_error%%$'\n'*}; fetching instead"
-      SYNC_PLAN="fetch"
-      SYNC_WHY="the pull failed"
-    fi
-  fi
-  if [[ $SYNC_PLAN == "fetch" ]]; then
-    if fetch_error="$(git -C "$PRIMARY" fetch -q origin 2>&1 </dev/null)"; then
       note "fetched origin (not pulling: $SYNC_WHY)"
-    else
-      warn "could not fetch origin (${fetch_error%%$'\n'*}); the base may be stale"
     fi
+  else
+    warn "could not fetch origin ($(git_reason "$fetch_error")); the base may be stale"
   fi
 fi
 
@@ -217,8 +257,8 @@ if [[ -z "$BASE" ]]; then
     for candidate in main master; do
       if ref_exists "refs/heads/$candidate"; then BASE="$candidate"; break; fi
     done
-    [[ -n "$BASE" ]] || BASE="$(git -C "$PRIMARY" symbolic-ref --short HEAD 2>/dev/null || true)"
-    [[ -n "$BASE" ]] || die "could not work out a base branch; pass --base REF"
+    # Never the current branch: it is whatever the human is working on.
+    [[ -n "$BASE" ]] || die "no origin remote and no local main or master; pass --base REF"
   fi
 fi
 ref_exists "$BASE" || die "base ref does not exist: $BASE"
@@ -296,8 +336,8 @@ if [[ $DRY_RUN -eq 1 ]]; then
   report "  path    $WORKTREE_PATH"
   report "  base    $BASE (from the refs already here)"
   case $SYNC_PLAN in
-    pull)  report "  sync    would pull $DEFAULT_BRANCH with --ff-only" ;;
-    fetch) report "  sync    would fetch origin, not pull: $SYNC_WHY" ;;
+    fast-forward) report "  sync    would fetch origin and fast-forward $DEFAULT_BRANCH" ;;
+    fetch)        report "  sync    would fetch origin (not fast-forwarding: $SYNC_WHY)" ;;
   esac
   if [[ $GITIGNORE_CHANGE -eq 1 ]]; then
     report "  .gitignore  would add .worktrees/ to $PRIMARY/.gitignore"
