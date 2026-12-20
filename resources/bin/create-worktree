@@ -157,31 +157,26 @@ origin_default_ref() {
   return 0
 }
 
-# True when the primary has no changes except the .worktrees/ lines this script
-# itself appended to .gitignore. Without this, its own first run would make the
-# primary look dirty and block every later fast-forward.
+# The two lines this script appends to .gitignore, byte for byte.
+WORKTREES_BLOCK=$'# Git worktrees made by create-worktree\n.worktrees/'
+
+# True when the primary has no changes except the block this script itself
+# appended to .gitignore: that file is the only change, and it equals HEAD's
+# version plus exactly the block. Trailing newlines are ignored on both sides,
+# so a HEAD file without a final newline, with blank lines at the end, or
+# missing altogether all work. Without this, the script's own first run would
+# make the primary look dirty and block every later fast-forward.
 primary_is_clean() {
-  local status added line
-  status="$(git -C "$PRIMARY" status --porcelain)"
-  [[ -n "$status" ]] || return 0
-  case "$status" in
-    " M .gitignore")
-      added="$(git -C "$PRIMARY" diff -U0 -- .gitignore | awk '/^[-+]/ && !/^(\+\+\+|---)/')"
-      while IFS= read -r line; do
-        [[ "$line" == "+# Git worktrees made by create-worktree" || "$line" == "+.worktrees/" ]] || return 1
-      done <<<"$added"
-      ;;
-    "?? .gitignore")
-      [[ "$(cat "$PRIMARY/.gitignore")" == $'# Git worktrees made by create-worktree\n.worktrees/' ]] || return 1
-      ;;
-    *) return 1 ;;
-  esac
+  local changes work head_version
+  changes="$(git -C "$PRIMARY" status --porcelain)"
+  [[ -n "$changes" ]] || return 0
+  [[ "$changes" != *$'\n'* && "${changes:3}" == ".gitignore" ]] || return 1
+  work="$(<"$PRIMARY/.gitignore")"
+  [[ "$work" == *"$WORKTREES_BLOCK" ]] || return 1
+  head_version="$(git -C "$PRIMARY" show HEAD:.gitignore 2>/dev/null || true)"
+  [[ "$(printf '%s' "${work%"$WORKTREES_BLOCK"}")" == "$head_version" ]]
 }
 
-# Decide how to bring origin up to date. Origin is always fetched in full, so
-# any --base origin/<branch> is current. The default branch is also
-# fast-forwarded, but only when that cannot disturb anything: the primary is
-# clean and already on it. The reason for not doing so is kept for the report.
 # Sets DEFAULT_BRANCH, CURRENT_BRANCH, SYNC_PLAN and SYNC_WHY from the refs as
 # they are now. It runs once for the report and again after the fetch, because
 # a fetch can change which branch is the default.
@@ -316,11 +311,12 @@ gitignore_covers_worktrees() {
     1) return 1 ;;
     *) die "git check-ignore failed: $output" ;;
   esac
+  # "<source>:<line>:<pattern><TAB><path>". Paths are relative to the primary,
+  # so the primary's own file is exactly ".gitignore".
   source="${output%%:*}"
-  pattern="$(printf '%s' "$output" | awk -F'\t' '{ split($1, parts, ":"); print parts[3] }')"
-  [[ "$pattern" != '!'* ]] || return 1
-  [[ "$(basename "$source")" == ".gitignore" ]] || return 1
-  [[ "$source" != /* || "$source" == "$PRIMARY"/* ]]
+  pattern="${output#*:*:}"
+  pattern="${pattern%%$'\t'*}"
+  [[ "$source" == ".gitignore" && "$pattern" != '!'* ]]
 }
 
 GITIGNORE_CHANGE=0
@@ -386,7 +382,7 @@ if [[ $GITIGNORE_CHANGE -eq 1 ]]; then
   if [[ -s "$gitignore" && -n "$(tail -c 1 "$gitignore")" ]]; then
     printf '\n' >>"$gitignore"
   fi
-  printf '# Git worktrees made by create-worktree\n.worktrees/\n' >>"$gitignore"
+  printf '%s\n' "$WORKTREES_BLOCK" >>"$gitignore"
   ok "added .worktrees/ to $gitignore"
   warn "commit that .gitignore change; create-worktree never commits"
 fi

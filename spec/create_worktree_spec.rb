@@ -306,6 +306,77 @@ RSpec.describe "resources/bin/create-worktree" do
       end
     end
 
+    {
+      "HEAD's .gitignore lacks a final newline" => ".env",
+      "HEAD's .gitignore ends in blank lines" => ".env\n\n\n"
+    }.each do |label, body|
+      context "when #{label}" do
+        let(:seed_options) { { gitignore_body: body } }
+
+        before do
+          run("fix", "first", "thing")
+          push_from_another_clone("other-late")
+        end
+
+        it "still counts the script's own block as clean" do
+          run("fix", "second", "thing")
+          expect(git(main, "rev-parse", "main")).to eq(git(origin, "rev-parse", "main"))
+        end
+      end
+    end
+
+    context "when HEAD has no .gitignore" do
+      let(:seed_options) { { gitignore_body: nil } }
+
+      before do
+        FileUtils.rm_f(File.join(main, ".env"))
+        run("fix", "first", "thing")
+        push_from_another_clone("other-late")
+      end
+
+      it "still counts the script's own block as clean" do
+        run("fix", "second", "thing")
+        expect(git(main, "rev-parse", "main")).to eq(git(origin, "rev-parse", "main"))
+      end
+    end
+
+    context "when the script's block comes with another change" do
+      before do
+        run("fix", "first", "thing")
+        push_from_another_clone("other-late")
+      end
+
+      it "does not fast-forward past a tracked file edit" do
+        File.write(File.join(main, "tracked.txt"), "edited\n")
+        run("fix", "second", "thing")
+        expect(git(main, "rev-parse", "main")).not_to eq(git(origin, "rev-parse", "main"))
+      end
+
+      it "does not fast-forward past a staged file" do
+        File.write(File.join(main, "staged.txt"), "staged\n")
+        git(main, "add", "staged.txt")
+        run("fix", "second", "thing")
+        expect(git(main, "rev-parse", "main")).not_to eq(git(origin, "rev-parse", "main"))
+      end
+
+      it "prints the reason" do
+        File.write(File.join(main, "tracked.txt"), "edited\n")
+        expect(run("fix", "second", "thing").err).to include("not pulling: the primary checkout has uncommitted changes")
+      end
+    end
+
+    context "when origin is unreachable" do
+      before { git(main, "remote", "set-url", "origin", File.join(root, "gone.git")) }
+
+      it "prints exactly one fetch warning" do
+        expect(result.err.scan("could not fetch origin").size).to eq(1)
+      end
+
+      it "prints no fast-forward warning" do
+        expect(result.err).not_to include("could not fast-forward")
+      end
+    end
+
     context "when the pull cannot fast-forward" do
       before do
         File.write(File.join(main, "local.txt"), "local\n")
@@ -429,6 +500,28 @@ RSpec.describe "resources/bin/create-worktree" do
       end
 
       its(:err) { is_expected.not_to include("commit that .gitignore change") }
+    end
+
+    context "when a later negation undoes the ignore" do
+      before do
+        File.write(gitignore, ".env\n.worktrees/\n!.worktrees/\n")
+        result
+      end
+
+      it "appends the block" do
+        expect(File.read(gitignore)).to end_with("!.worktrees/\n# Git worktrees made by create-worktree\n.worktrees/\n")
+      end
+    end
+
+    context "when a committed pattern already covers it" do
+      before do
+        File.write(gitignore, ".env\n/.worktrees\n")
+        git(main, "commit", "-qam", "ignore worktrees")
+      end
+
+      it "leaves .gitignore alone" do
+        expect { result }.not_to(change { File.binread(gitignore) })
+      end
     end
 
     context "when only .git/info/exclude ignores it" do
