@@ -1,117 +1,70 @@
 ---
 name: pr-review-cycle
-description: Answer review comments on your open pull requests, from humans or bots (Copilot, CodeRabbit), fixing what is right and rebutting what is not, then wait for reviews still in flight. Use when asked to respond to, address or handle PR review comments or feedback, or when your pull requests are being reviewed while you work.
+description: "How an implementer and a reviewer take one pull request from opened to merged: each role's steps in order, the emoji review, and which labels each role sets or removes. Use when asked to review a PR, to respond to, address or handle review comments or PR feedback (from humans or bots such as Copilot and CodeRabbit), when acting as a pull request's reviewer or implementer, when setting, lifting or reading review labels (review-rejected, review-addressed, review-approved), when rebasing and merging an approved PR, or when your pull requests are being reviewed while you work."
 ---
 
-# Respond to pull request reviews
+# The pull request review cycle
 
-Every review comment gets an answer in its own thread. A comment is a claim to verify against the code, not an order: reviewers are often wrong, bots more often. Agreeing with a wrong comment ships a regression; a rebuttal with evidence is as good an answer as a fix.
+One pull request, two roles, each its own agent:
 
-Everything below goes through `scripts/pr-reviews` in this skill's folder. Call it by its full path, from inside the repository's checkout. It unsets a stale `GH_TOKEN` itself.
+- **Implementer**: builds the change, opens the PR, answers every review thread and fixes what the review proves wrong. It merges nothing and leaves every label the reviewer set.
+- **Reviewer**: reviews, posts the emoji review and the verdict, sets the verdict, opsec and risk labels, and once nothing blocks, rebases, waits for green CI, merges and verifies the merge.
 
-## 1. Survey
+A **dispatcher** (the session that launched both, or the user) relays between them: findings go back to the same implementer, and the same reviewer re-reviews. Which agents to launch, on which models and in which worktrees, is the `multi-agent-work` skill.
 
-```bash
-start=$(date +%s)
-<skill-dir>/scripts/pr-reviews pending
+Find your role and read its reference before your first step:
+
+- **Implementer**, or anyone answering review comments on their own pull requests: [`references/implementer.md`](references/implementer.md)
+- **Reviewer**: [`references/reviewer.md`](references/reviewer.md)
+
+## The cycle
+
+```mermaid
+flowchart LR
+  I[Implementer: build, push, open PR] --> R[Reviewer: start, emoji review, labels]
+  R -->|rejected| F[Implementer: answer every thread, fix, push, review-addressed]
+  F --> R
+  R -->|approved or passed| M[Reviewer: rebase, push with lease, green CI, merge, verify]
+  M -->|red CI| F
 ```
 
-`pending` lists every open pull request you authored, each with a `status`:
+1. **Implementer** opens the PR, reports its URL and waits.
+1. **Reviewer** marks the review started, posts one review and a verdict comment, sets the labels, reports and waits.
+1. **Rejected:** the dispatcher sends the review to the same implementer. It answers every thread, fixes, pushes, adds `review-addressed` and reports. The dispatcher resumes the same reviewer, which re-reviews and lifts its own block once nothing blocks. After three rounds on one finding, the human decides.
+1. **Approved or passed:** the reviewer rebases onto the default branch, pushes with a lease, waits for CI, merges, verifies the merge and reports. Red CI goes back to step 3. A PR labelled `human-should-merge-this` stops before the merge: the reviewer reports it ready for the human.
 
-- `needs-response`: holds `unanswered_threads`, `unanswered_reviews` or `unanswered_comments`. Go to step 2 for each.
-- `unreviewed`: nobody has looked yet. Step 3 waits for it.
-- `answered`: your reply is the last word everywhere. Nothing to do unless the reviewer comes back.
-- `merged` or `closed`: only when you named the PR (`pending <n>`). Report it and leave it: its branch still accepts pushes, and nobody will see them.
+Done when the reviewer reports the merge verified on the default branch, or the PR ready for a human to merge.
 
-Another agent may be answering the same reviews. Re-run `pending <n>` right before you push or reply, and drop whatever someone else answered meanwhile.
+## Emoji review
 
-No open pull requests at all means there is nothing to wait for: report that and stop.
+Every review comment, and every line of the review summary, opens with its emoji.
 
-## 2. Respond to one pull request
+| Emoji | Meaning                                                                           | Blocks merge |
+| ----- | --------------------------------------------------------------------------------- | ------------ |
+| 🔴    | Bug: wrong behaviour, a crash, red CI, a failing or missing test for changed code | yes          |
+| 🛑    | Hazard: a security hole, data loss, an unrequested breaking change                | yes          |
+| 🚫    | Wrong approach: needs a rewrite                                                   | yes          |
+| 🤔    | Could be better: naming, a simpler way, an edge case that is not a bug            | no           |
+| 👍    | Genuinely good code, earned rather than added for balance                         | no           |
 
-### Workspace
+The verdict comment is `✅✅✅✅✅` when nothing blocks, or `❌❌❌❌❌` while any 🔴, 🛑 or 🚫 is open, then one line of why and the blocking items.
 
-Work on the PR's `branch` in its own worktree; other agents may share the checkout you started in.
+## Labels
 
-1. `git worktree list` shows whether some worktree already has the branch. If one does, claim it there: `cd <worktree> && alock acquire . "responding to review on #<n>"`. If the claim is refused, another agent is using it: skip this pull request and report it.
+The reviewer sets its labels with `~/.agents/bin/pr-review-labels` (`--help` for usage). Each call creates a missing label with its colour, removes the other labels of its group, and refuses with exit 3 to remove a blocking label unless `--clear-blocking` says the reviewer who set it is lifting it. The implementer sets its two labels with `gh`.
 
-1. Otherwise create one and seed it, since a fresh worktree lacks every git-ignored file the suite needs:
+| Label                     | Colour    | Meaning                                                             | Set by                       | Removed by                                                                      |
+| ------------------------- | --------- | ------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
+| `review-in-progress`      | `#FFBE20` | Review started, no verdict yet                                      | Reviewer: `start`            | The reviewer's verdict call                                                     |
+| `review-approved`         | `#0e8a16` | Nothing blocks, CI green; follows SOLID, fully tested, well written | Reviewer: `verdict approved` | The reviewer's next `start` or verdict                                          |
+| `review-passed`           | `#E8E890` | Nothing blocks, CI green, has 🤔 points                             | Reviewer: `verdict passed`   | The reviewer's next `start` or verdict                                          |
+| `review-rejected`         | `#b60205` | A 🔴, 🛑 or 🚫 is open                                              | Reviewer: `verdict rejected` | Only the reviewer who set it: `--clear-blocking <url> verdict approved\|passed` |
+| `review-opsec-ok`         | `#0e8a16` | No exploitable hole, no leaked secret                               | Reviewer: `opsec ok`         | The reviewer's next opsec call                                                  |
+| `review-opsec-issue`      | `#FF9050` | A hole or a secret must be fixed                                    | Reviewer: `opsec issue`      | Only the reviewer who set it: `--clear-blocking <url> opsec ok`                 |
+| `low-risk-ai-mergeable`   | `#c2e0c6` | Merging is very unlikely to break production                        | Reviewer: `risk low`         | The reviewer's next risk call                                                   |
+| `human-should-merge-this` | `#c2e0c6` | High blast radius: a human merges it                                | Reviewer: `risk human`       | The reviewer's next risk call                                                   |
+| `review-addressed`        | `#A2FF02` | Every thread answered, every blocking point fixed and pushed        | Implementer                  | The reviewer, when it starts the re-review                                      |
+| `conflicts-resolved`      | `#008B75` | Conflicts with the base were resolved on the branch                 | Whoever resolved them        | Nobody                                                                          |
 
-   ```bash
-   git fetch origin <branch>
-   git -C <primary> worktree add .claude/worktrees/<branch-slug> <branch>
-   cd <primary>/.claude/worktrees/<branch-slug> && ~/.agents/bin/setup-worktree
-   alock acquire . "responding to review on #<n>"
-   ```
-
-   If `.claude` is not git-ignored in that repository (`git check-ignore .claude`), add `/.claude/` to its `.gitignore` as part of the change.
-
-1. `git pull --ff-only` so you build on what the reviewer saw plus anything pushed since.
-
-### Triage
-
-Read each unanswered item against the code at `head`, including the files around the line it names. Sort it into one of three verdicts:
-
-- **Fix**: the reviewer is right. Fix it, including the same mistake elsewhere in the diff.
-- **Rebut**: the reviewer is wrong, the change is out of scope, or the cost outweighs the benefit. Gather the evidence that shows it: a passing test, the spec or plan line, a measurement, the documentation of the library in question.
-- **Answer**: a question that needs no code change.
-
-A claim about what runs (this is evaluated, that is never called, this input is untrusted) is settled by the code that runs it. Cite that line in the reply, or the search that found no such line, and size the fix to it: guarding a path nothing executes is scope creep, not caution.
-
-An `outdated` thread names code that has since changed: check whether the current code still has the problem before choosing.
-
-A review summary (`unanswered_reviews`) often only lists the inline threads it opened. Points it makes that no thread carries are triaged like a thread.
-
-### Fix, check, push
-
-Make every fix for this pull request, then run the project's own checks until they pass: `just lint && just test` where there is a justfile, otherwise whatever the project uses. Commit atomically with an imperative subject of at most 50 characters, then `git push`. Note each fix's short SHA for the replies.
-
-Prove a fix with tests and linters, which run against test databases. The worktree's seeded `.env` points at the developer's real local databases and services, so a recipe that resets, migrates, seeds, imports or drops anything acts on their data, not a copy. When the reviewed code *is* such a recipe (a guard, a reset), exercise it through the test suite, or ask the human to run it.
-
-### Reply
-
-Write each reply body to a file made with `mktemp`, then post the file:
-
-```bash
-<skill-dir>/scripts/pr-reviews reply <thread_id> "$body_file"
-<skill-dir>/scripts/pr-reviews resolve <thread_id>    # Fix only
-```
-
-| Verdict | Reply                                                                       | Resolve |
-| ------- | --------------------------------------------------------------------------- | ------- |
-| Fix     | `Fixed in <sha>.` plus one line on what changed.                            | Yes     |
-| Rebut   | Why the comment does not apply, with the evidence and a link or path to it. | No      |
-| Answer  | The answer.                                                                 | No      |
-
-A rebutted or answered thread stays open: whether the reviewer accepts it is theirs to decide.
-
-Review summaries and conversation comments have no thread to resolve. Answer all of them on that pull request in one comment, quoting each point and giving its verdict, SHA or rebuttal:
-
-```bash
-<skill-dir>/scripts/pr-reviews comment <n> "$body_file"
-```
-
-A summary whose points are all carried by threads still gets a one-line reply saying so, which marks it answered.
-
-Write replies plainly: what you did, or why not, and nothing else.
-
-### Done when
-
-`pr-reviews pending <n>` reports `answered`, or every item left is one you chose to skip and will report. If the PR carries the `review-rejected` label and you fixed every blocking point, add `review-addressed`, creating it if missing (`gh label create review-addressed --color A2FF02`). Leave `review-rejected` for the reviewer who set it to lift. Release the claim with `alock release .` in the worktree.
-
-## 3. Wait for reviews in flight
-
-Reviewers work concurrently: an unreviewed pull request may get its review in a minute, and a reviewer may answer a rebuttal or review the fix you just pushed. Wait for that rather than exiting:
-
-```bash
-<skill-dir>/scripts/pr-reviews wait --deadline $(( start + 1800 ))
-```
-
-It polls every 60 seconds and blocks for up to 5 minutes, so give the command at least 6 minutes before the shell times it out (a background run also works).
-
-- **Exit 0**: something new arrived; it prints the fresh `pending` JSON. Go to step 2 for it, then wait again. Each wait starts a fresh 5-minute idle window.
-- **Exit 3**: 5 minutes with nothing new, or 30 minutes since `start`. Go to step 4.
-
-## 4. Report
-
-One line per pull request: its number, what you fixed (with SHAs), what you rebutted, what you answered, what you skipped and why, and any still `unreviewed` when you stopped.
+- `review-rejected`, `review-opsec-issue` and the older `do not merge` block a merge. Risk labels never do.
+- Every label belongs to the agent that set it. A tool that replaces a PR's whole label set reads it first and writes back the full set.
