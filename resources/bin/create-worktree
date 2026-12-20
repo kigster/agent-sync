@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+#
+# © 2026 Konstantin Gredeskoul
+#
+# create-worktree: cut a new git worktree for a piece of work, ready to use.
+#
+#   create-worktree fix login bug            # branch <user>/fix-login-bug
+#   create-worktree --branch kig/login-fix   # name the branch yourself
+#   create-worktree --base origin/release x  # cut from another ref
+#   create-worktree --no-setup fix login     # skip seeding .env and keys
+#   create-worktree -n fix login bug         # say what it would do, change nothing
+#   cd "$(create-worktree fix login bug)"    # STDOUT is the path and nothing else
+#
+# Run it from anywhere inside the repository, including from inside another
+# worktree: it finds the primary checkout (the first entry of `git worktree
+# list`) and puts the new worktree under its .worktrees/ directory, named after
+# the branch without its "<user>/" prefix.
+#
+# What it does, in order:
+#
+#   1. Fetches origin (skipped with a note when there is no origin remote).
+#   2. Picks the base: --base, else origin's default branch, else origin/main,
+#      else the local default branch.
+#   3. Names the branch: --branch, else `create-branch-name <words>` from the
+#      directory this script lives in.
+#   4. Refuses, changing nothing, if the branch or the path already exists.
+#   5. Adds `.worktrees/` to the primary checkout's .gitignore when git does
+#      not already ignore it. It never commits that change; commit it yourself.
+#   6. Runs `git worktree add --no-track -b <branch> <path> <base>`.
+#   7. Seeds the worktree with setup-worktree (copies ignored .env files and
+#      credential keys), then runs `direnv allow` when the worktree has an
+#      .envrc and direnv is installed.
+#
+# Options:
+#
+#   -n, --dry-run    print branch, path, base and the .gitignore change; write nothing
+#       --base REF   cut the branch from REF
+#       --branch NAME  use NAME instead of deriving one from the words
+#       --no-setup   do not run setup-worktree or direnv allow
+#   -q, --quiet      print only errors (and the path on STDOUT)
+#   -h, --help       this text
+#
+# Exit codes: 0 done, 64 usage, 1 refused or failed.
+#
+# Progress goes to STDERR so the path on STDOUT stays pipeable. NO_COLOR is
+# honored. There is no --force: a branch or path that exists is a refusal, and
+# the fix is a different name or removing the old worktree yourself.
+#
+# © 2026 Konstantin Gredeskoul
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+DRY_RUN=0
+QUIET=0
+SETUP=1
+BASE=""
+BRANCH=""
+WORDS=()
+
+# ------------------------------------------------------------------ output --
+
+if [[ -t 2 && -z "${NO_COLOR:-}" ]]; then
+  c_reset=$'\033[0m'; c_dim=$'\033[2m'; c_green=$'\033[32m'
+  c_yellow=$'\033[33m'; c_red=$'\033[31m'; c_bold=$'\033[1m'
+else
+  c_reset=""; c_dim=""; c_green=""; c_yellow=""; c_red=""; c_bold=""
+fi
+
+say()  { [[ $QUIET -eq 1 ]] || printf '%s\n' "$*" >&2; }
+ok()   { [[ $QUIET -eq 1 ]] || printf '  %s✓%s %s\n' "$c_green" "$c_reset" "$*" >&2; }
+note() { [[ $QUIET -eq 1 ]] || printf '  %s·%s %s\n' "$c_dim" "$c_reset" "$*" >&2; }
+warn() { printf '  %s!%s %s\n' "$c_yellow" "$c_reset" "$*" >&2; }
+die()  { printf '  %s✗%s %s\n' "$c_red" "$c_reset" "$*" >&2; exit 1; }
+
+usage() {
+  sed -n '3,50p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-64}"
+}
+
+# ---------------------------------------------------------------- arguments --
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -q|--quiet)   QUIET=1;   shift ;;
+    --no-setup)   SETUP=0;   shift ;;
+    --base)       [[ $# -ge 2 && -n "$2" ]] || { printf 'create-worktree: --base needs a ref\n' >&2; exit 64; }
+                  BASE="$2"; shift 2 ;;
+    --branch)     [[ $# -ge 2 && -n "$2" ]] || { printf 'create-worktree: --branch needs a name\n' >&2; exit 64; }
+                  BRANCH="$2"; shift 2 ;;
+    -h|--help)    usage 0 ;;
+    --)           shift; WORDS+=("$@"); break ;;
+    -*) printf 'create-worktree: unknown argument: %s\n\n' "$1" >&2; usage ;;
+    *)  WORDS+=("$1"); shift ;;
+  esac
+done
+
+if [[ -z "$BRANCH" && ${#WORDS[@]} -eq 0 ]]; then
+  printf 'create-worktree: say what the work is, or pass --branch NAME\n\n' >&2
+  usage
+fi
+
+# ------------------------------------------------------------------ primary --
+
+git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository"
+
+# The first entry of `git worktree list` is the primary checkout, whichever
+# worktree this runs from. Deriving it from --git-common-dir would need a
+# parent-of guess that is wrong for a relocated repository.
+PRIMARY="$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')"
+[[ -n "$PRIMARY" && -d "$PRIMARY" ]] || die "could not find the primary checkout"
+PRIMARY="$(cd "$PRIMARY" && pwd -P)"
+
+# ------------------------------------------------------------------- fetch --
+
+HAS_ORIGIN=0
+if git -C "$PRIMARY" remote get-url origin >/dev/null 2>&1; then
+  HAS_ORIGIN=1
+  if git -C "$PRIMARY" fetch -q origin 2>/dev/null; then
+    note "fetched origin"
+  else
+    warn "could not fetch origin; using the refs already here"
+  fi
+else
+  note "no origin remote, skipping fetch"
+fi
+
+# -------------------------------------------------------------------- base --
+
+ref_exists() { git -C "$PRIMARY" rev-parse --verify --quiet "$1^{commit}" >/dev/null; }
+
+if [[ -z "$BASE" ]]; then
+  if [[ $HAS_ORIGIN -eq 1 ]]; then
+    BASE="$(git -C "$PRIMARY" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+    if [[ -z "$BASE" ]] || ! ref_exists "$BASE"; then
+      BASE=""
+      ref_exists origin/main && BASE="origin/main"
+    fi
+  fi
+  if [[ -z "$BASE" ]]; then
+    for candidate in main master; do
+      if ref_exists "refs/heads/$candidate"; then BASE="$candidate"; break; fi
+    done
+  fi
+  [[ -n "$BASE" ]] || BASE="$(git -C "$PRIMARY" symbolic-ref --short HEAD 2>/dev/null || true)"
+  [[ -n "$BASE" ]] || die "could not work out a base branch; pass --base REF"
+fi
+ref_exists "$BASE" || die "base ref does not exist: $BASE"
+
+# ------------------------------------------------------------------ branch --
+
+if [[ -z "$BRANCH" ]]; then
+  [[ -x "$SCRIPT_DIR/create-branch-name" ]] || die "create-branch-name not found next to this script: $SCRIPT_DIR"
+  # create-branch-name loops forever when handed words that make a name over
+  # 50 characters, so it runs in the background and gets a few seconds.
+  name_file="$(mktemp "${TMPDIR:-/tmp}/create-worktree.XXXXXX")"
+  trap 'rm -f "$name_file"' EXIT
+  "$SCRIPT_DIR/create-branch-name" "${WORDS[@]}" >"$name_file" 2>/dev/null </dev/null &
+  name_pid=$!
+  waited=0
+  while kill -0 "$name_pid" 2>/dev/null && [[ $waited -lt 50 ]]; do
+    sleep 0.1; waited=$((waited + 1))
+  done
+  if kill -0 "$name_pid" 2>/dev/null; then
+    kill "$name_pid" 2>/dev/null || true
+    wait "$name_pid" 2>/dev/null || true
+    die "could not derive a branch name from: ${WORDS[*]} (too long? the limit is 50 characters). Use fewer words or --branch NAME"
+  fi
+  wait "$name_pid" || die "create-branch-name failed"
+  # It may print color; strip ANSI escapes and whitespace.
+  BRANCH="$(sed $'s/\033\\[[0-9;]*[A-Za-z]//g' "$name_file" | tr -d '[:space:]')"
+fi
+
+[[ -n "$BRANCH" ]] || die "empty branch name"
+git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || die "not a valid branch name: $BRANCH"
+
+# The directory name drops the "<user>/" prefix; any further slash becomes a
+# dash so one branch is always one directory directly under .worktrees/.
+DIR_NAME="${BRANCH#*/}"
+DIR_NAME="${DIR_NAME//\//-}"
+WORKTREE_PATH="$PRIMARY/.worktrees/$DIR_NAME"
+
+# ----------------------------------------------------------------- refusals --
+
+if git -C "$PRIMARY" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+  die "branch already exists: $BRANCH"
+fi
+[[ ! -e "$WORKTREE_PATH" ]] || die "path already exists: $WORKTREE_PATH"
+
+# --------------------------------------------------------------- .gitignore --
+
+GITIGNORE_CHANGE=0
+git -C "$PRIMARY" check-ignore -q .worktrees/ 2>/dev/null || GITIGNORE_CHANGE=1
+
+# ------------------------------------------------------------------ dry run --
+
+if [[ $DRY_RUN -eq 1 ]]; then
+  say ""
+  say "${c_bold}create-worktree${c_reset} ${c_yellow}dry run: nothing will be written${c_reset}"
+  say "  branch  $BRANCH"
+  say "  path    $WORKTREE_PATH"
+  say "  base    $BASE"
+  if [[ $GITIGNORE_CHANGE -eq 1 ]]; then
+    say "  .gitignore  would add .worktrees/ to $PRIMARY/.gitignore"
+  else
+    say "  .gitignore  already ignores .worktrees/"
+  fi
+  [[ $SETUP -eq 1 ]] && say "  setup   would run setup-worktree" || say "  setup   skipped (--no-setup)"
+  say ""
+  exit 0
+fi
+
+# ------------------------------------------------------------------- create --
+
+if [[ $GITIGNORE_CHANGE -eq 1 ]]; then
+  gitignore="$PRIMARY/.gitignore"
+  # An existing file without a final newline would glue the comment to its
+  # last line.
+  if [[ -s "$gitignore" && -n "$(tail -c 1 "$gitignore")" ]]; then
+    printf '\n' >>"$gitignore"
+  fi
+  printf '# Git worktrees made by create-worktree\n.worktrees/\n' >>"$gitignore"
+  ok "added .worktrees/ to $gitignore"
+  warn "commit that .gitignore change; create-worktree never commits"
+fi
+
+git -C "$PRIMARY" worktree add -q --no-track -b "$BRANCH" "$WORKTREE_PATH" "$BASE" >&2 ||
+  die "git worktree add failed"
+ok "worktree $WORKTREE_PATH ${c_dim}($BRANCH from $BASE)${c_reset}"
+
+if [[ $SETUP -eq 1 ]]; then
+  if [[ -x "$SCRIPT_DIR/setup-worktree" ]]; then
+    "$SCRIPT_DIR/setup-worktree" -q "$WORKTREE_PATH" >&2 || warn "setup-worktree failed; run it by hand"
+  else
+    warn "setup-worktree not found next to this script, skipping"
+  fi
+  if [[ -f "$WORKTREE_PATH/.envrc" ]] && command -v direnv >/dev/null 2>&1; then
+    direnv allow "$WORKTREE_PATH" >&2 2>&1 || warn "direnv allow failed"
+  fi
+fi
+
+printf '%s\n' "$WORKTREE_PATH"

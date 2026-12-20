@@ -171,12 +171,14 @@ sources:
 
 1. **Installs** every missing entry under `agents:` and `executables:`.
 1. **Assembles** every source into `~/.local/share/agent-sync`: clones or pulls it into `.sources/<name>` (or runs its command there), then builds `skills/` and `plugins/`. A `bundled` or `local` source is read in place, from the gem or the profile. A fetch runs in a scratch directory and replaces the previous checkout only once it succeeds.
-1. **Copies** that into `~/.agents`, with `AGENTS.md` (the gem's generic text, then the profile's), the profile's context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. Each item goes in on its own: one agent-sync copied and nobody edited since is brought up to date with its source, and so is an `AGENTS.md` still exactly as an earlier `install` wrote it. Anything else, a skill you made by hand or a copy you edited, is left alone and reported; `--overwrite` saves it under `~/.agents/.backups/` and installs the source's copy. An edited `AGENTS.md` is the exception: it is saved beside itself, as `AGENTS.md.backup.on.<date>`.
+1. **Copies** that into `~/.agents`, with `AGENTS.md` (the gem's generic text, then the profile's), the profile's context files and helper scripts (`pr-review-labels`, `setup-worktree`, `create-branch-name`, `create-worktree` into `~/.agents/bin`). Every symlink is resolved, so `~/.agents` holds real files and depends on nothing else. Each item goes in on its own: one agent-sync copied and nobody edited since is brought up to date with its source, and so is an `AGENTS.md` still exactly as an earlier `install` wrote it. Anything else, a skill you made by hand or a copy you edited, is left alone and reported; `--overwrite` saves it under `~/.agents/.backups/` and installs the source's copy. An edited `AGENTS.md` is the exception: it is saved beside itself, as `AGENTS.md.backup.on.<date>`.
 1. **Links** every agent's global instructions file to `~/.agents/AGENTS.md` (see [Instructions](#instructions)), and `~/.agents` into `~/.claude`: every folder is linked whole, or item by item when `~/.claude` already has a real folder of that name. A real file or directory in `~/.claude` is never replaced; it is reported as a conflict and skipped.
 
 Tightening a filter or removing a source takes skills back as well as adding them: the next run removes what it installed before and no longer installs, from the work directory and from `~/.agents`, and the link step sweeps the dangling links out of `~/.claude/skills`. A copy you edited in `~/.agents` after agent-sync made it is reported and left alone, and so is anything agent-sync did not put there.
 
 Add `~/.agents/bin` to your `PATH`; `install` reminds you when it is missing.
+
+`create-worktree` cuts a new worktree under the primary checkout's `.worktrees/`, from the latest `origin` default branch, and prints only its path: `cd "$(create-worktree fix login bug)"`. It names the branch with `create-branch-name`, adds `.worktrees/` to `.gitignore` when missing (and tells you to commit that), seeds the worktree with `setup-worktree`, and runs `direnv allow`. `-n` previews, `--base REF` and `--branch NAME` override the defaults, `--no-setup` skips the seeding.
 
 ### Instructions
 
@@ -203,7 +205,7 @@ Upgrading from a release that kept the file at `~/.agents/config/AGENTS.md`: `in
 | `resources/config/AGENTS.md`          | Generic instructions for every agent, the first half of `~/.agents/AGENTS.md`       |
 | `resources/profile/`                  | The template `generate` copies into a new profile                                   |
 | `resources/skills/`                   | Skills written for this setup, installed by a `bundled: true` source                |
-| `resources/bin/`                      | `setup-worktree` and `create-branch-name`                                           |
+| `resources/bin/`                      | `setup-worktree`, `create-branch-name` and `create-worktree`                        |
 | `exe/pr-review-labels`                | Applies emoji-review verdict labels to a GitHub pull request; standard library only |
 | `resources/configuration.example.yml` | The example configuration, with its schema beside it                                |
 

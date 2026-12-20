@@ -85,7 +85,7 @@ Zeitwerk loads `lib/agent/sync/**`, so a file's path must match its constant, an
 | `resources/config/AGENTS.md`          | Generic instructions; the profile's are appended, installed at `~/.agents/AGENTS.md`            |
 | `resources/profile/`                  | The template `generate` copies into a new profile                                               |
 | `resources/skills/`                   | Skills authored in this repo, folded into the assembled `skills/` by `Sources`                  |
-| `resources/bin/`                      | `setup-worktree` and `create-branch-name`, copied to `~/.agents/bin`                            |
+| `resources/bin/`                      | `setup-worktree`, `create-branch-name` and `create-worktree`, copied to `~/.agents/bin`         |
 | `resources/configuration.example.yml` | The template every configuration starts from; [CONFIGURATION.md](CONFIGURATION.md) documents it |
 | `resources/configuration.schema.json` | Its JSON schema                                                                                 |
 | `spec/`                               | RSpec; `spec/support/aruba.rb` runs the CLI in-process                                          |

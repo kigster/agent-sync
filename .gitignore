@@ -43,3 +43,6 @@ skills-lock.json
 
 /.yardoc/
 /.lavish/
+
+# Worktrees made by resources/bin/create-worktree.
+/.worktrees/
