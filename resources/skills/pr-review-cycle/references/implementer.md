@@ -34,7 +34,7 @@ start=$(date +%s)
 - `answered`: your reply is the last word everywhere. Nothing to do unless the reviewer comes back.
 - `merged` or `closed`: only when you named the PR (`pending <n>`). Report it and leave it: its branch still accepts pushes, and nobody will see them.
 
-`pending` skips the bot notices that say no review happened ("Review limit reached", "Review skipped"). A bot's walkthrough summary is still a review and gets an answer.
+`pending` skips the bot notices that say no review happened ("Review limit reached", "Review skipped", Copilot's "insufficient remaining quota"). A bot's walkthrough summary is still a review and gets an answer.
 
 Another agent may be answering the same reviews. Re-run `pending <n>` right before you push or reply, and drop whatever someone else answered meanwhile.
 
@@ -48,7 +48,7 @@ Work on the PR's `branch` in its own worktree under the primary checkout's `.wor
 
 1. `git worktree list` shows whether some worktree already has the branch. If one does, claim it there: `cd <worktree> && alock acquire . "responding to review on #<n>" -u redis://localhost:6379/0`. A refused claim means another agent is using it: skip this pull request and report it.
 
-1. Otherwise create one. `create-worktree` puts it at `<primary>/.worktrees/<branch without its first prefix/>`, seeds it with the git-ignored files the suite needs, and prints its path:
+1. Otherwise create one. `create-worktree` puts it at `<primary>/.worktrees/<branch without its first prefix, other "/" as "-">`, seeds it with the git-ignored files the suite needs, and prints its path:
 
    ```bash
    git fetch origin <branch>
@@ -56,11 +56,11 @@ Work on the PR's `branch` in its own worktree under the primary checkout's `.wor
    alock acquire . "responding to review on #<n>" -u redis://localhost:6379/0
    ```
 
-   It refuses when a local branch of that name already exists. Then add the worktree yourself and seed it:
+   It refuses when a local branch of that name already exists. Then add the worktree yourself at the same path, where `<slug>` is the branch without its first prefix, other `/` as `-` (`dependabot/bundler/foo` gives `bundler-foo`), and seed it:
 
    ```bash
-   git -C <primary> worktree add <primary>/.worktrees/<branch without its first prefix/> <branch>
-   ~/.agents/bin/setup-worktree <primary>/.worktrees/<branch without its first prefix/>
+   git -C <primary> worktree add <primary>/.worktrees/<slug> <branch>
+   ~/.agents/bin/setup-worktree <primary>/.worktrees/<slug>
    ```
 
    When `create-worktree` reports that it added `.worktrees/` to the primary's `.gitignore`, tell the user to commit that line.
@@ -120,7 +120,7 @@ Write replies plainly: what you did, or why not, and nothing else.
 
 The two labels in SKILL.md's table that are yours, each created first when the repository lacks it:
 
-- **`review-addressed`**, once every thread is answered and every fix pushed on a PR the reviewer labelled `review-rejected`:
+- **`review-addressed`**, once every thread is answered and every fix pushed, whoever reviewed and whatever the verdict:
 
   ```bash
   (unset GH_TOKEN; gh label create review-addressed --color A2FF02 2>/dev/null; gh pr edit <n> --add-label review-addressed)

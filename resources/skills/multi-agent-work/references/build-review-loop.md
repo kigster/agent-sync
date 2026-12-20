@@ -46,7 +46,7 @@ python-conventions, markdown-conventions, as they apply>, agent-lock, pr-review-
 You are the implementer of the pr-review-cycle skill: read its references/implementer.md.
 Your AGENT_ID signs every alock call; the checks are <lint and test command>.
 Build the task, then open the pull request as its step 1 says, report, and stop.
-When you are resumed with a review, answer it as its step 3 says, report, and stop.
+When you are resumed with a review, answer it as its steps 2, 3 and 5 say, report, and stop.
 ```
 
 ## The reviewer's brief
