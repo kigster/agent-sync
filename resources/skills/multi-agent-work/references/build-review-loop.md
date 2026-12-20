@@ -56,7 +56,7 @@ To finish:
    `(unset GH_TOKEN; gh pr view <n> --json state,commits)`.
 4. Reply with the PR number and URL, what changed, and the check results. Then stop.
 
-When you are resumed with a review: load pr-review-respond, answer every thread
+When you are resumed with a review: load pr-review-cycle, answer every thread
 ("Fixed in <sha>", or a rebuttal with evidence), get the checks green, push, add the
 review-addressed label, and reply the same way.
 ```

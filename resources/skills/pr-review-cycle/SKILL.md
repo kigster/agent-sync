@@ -1,5 +1,5 @@
 ---
-name: pr-review-respond
+name: pr-review-cycle
 description: Answer review comments on your open pull requests, from humans or bots (Copilot, CodeRabbit), fixing what is right and rebutting what is not, then wait for reviews still in flight. Use when asked to respond to, address or handle PR review comments or feedback, or when your pull requests are being reviewed while you work.
 ---
 
