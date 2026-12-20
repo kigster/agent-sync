@@ -40,39 +40,53 @@ flowchart LR
 1. Launch the **reviewer** on Opus (Fable only once the user agrees). It reviews with `pr-review-toolkit:review-pr` in the emoji style its brief spells out, sets the labels, reports the verdict, and waits.
 1. **Rejected:** send the builder the review. It answers every comment, fixes, pushes, and reports. Send the reviewer back to re-review. Repeat until approved or passed.
 1. **Approved or passed:** the reviewer rebases the branch onto the default branch, pushes with `--force-with-lease --force-if-includes`, and waits for CI. Red goes back to step 3. Green: it reports the PR ready to merge, and exits.
-1. **You** stop the builder, merge the PR, verify the work reached `main`, and remove the worktree.
+1. **You** stop the builder, merge the PR, verify the work reached the default branch, and remove the worktree.
 
 ## 4. Start every task in a fresh worktree
 
-Run this as one Bash call, since variables do not survive between calls. Replace both placeholders. Give `create-branch-name` 2 to 4 short words naming this task: past 50 characters the script loops forever, and `timeout` stops it.
+Every task gets its own worktree at `<primary>/.worktrees/<branch without its first "prefix/", other "/" as "-">`, cut from the default branch. The primary checkout is the first entry of `git worktree list`, and its `.gitignore` must ignore `.worktrees/`.
+
+Preferred: `~/.agents/bin/create-worktree <words>` (prints only the worktree path; `-n` previews; `--branch`, `--base`, `--no-setup`). Its progress on STDERR names the branch and base; `git -C <path> branch --show-current` gives the branch again.
+
+Without it, run this from any checkout of the project as one Bash call, since variables do not survive between calls. Replace both placeholders. Keep the words short: past 50 characters, prefix included, `create-branch-name` loops forever and `timeout` stops it. To name the branch yourself, replace the two `create-branch-name` lines with `branch=<prefix>/<name>`.
 
 ```bash
-primary=/absolute/path/to/the/primary/checkout
-git -C "$primary" fetch origin || exit 1
-# A repository made with `git init` and `remote add` has no origin/HEAD until set-head asks the remote.
-git -C "$primary" symbolic-ref -q refs/remotes/origin/HEAD >/dev/null ||
-  git -C "$primary" remote set-head origin --auto >/dev/null 2>&1
-base=$(git -C "$primary" symbolic-ref -q --short refs/remotes/origin/HEAD) || base=origin/main
-# Pull only when the primary checkout is clean and on the default branch; otherwise leave it alone.
-if [[ $(git -C "$primary" branch --show-current) == "${base#origin/}" && -z $(git -C "$primary" status --porcelain) ]]; then
-  git -C "$primary" pull --ff-only
+cd <any checkout of the project> || exit 1
+primary=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
+[[ -d $primary ]] || exit 1
+if git -C "$primary" remote get-url origin >/dev/null 2>&1; then
+  git -C "$primary" fetch -q origin 2>/dev/null || echo "warning: could not fetch origin; using the refs already here" >&2
 fi
-branch=$(timeout 10 ~/.agents/bin/create-branch-name <2-4 words>) || exit 1
-worktree="$primary/.claude/worktrees/${branch#*/}"
-git -C "$primary" worktree add --no-track -b "$branch" "$worktree" "$base" || exit 1
-# Hide .claude in this clone at once; the .gitignore commit below hides it for everyone once it merges.
-git -C "$primary" check-ignore -q .claude/probe ||
-  echo '/.claude/' >> "$(git -C "$primary" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
-cd "$worktree" && ~/.agents/bin/setup-worktree && { [[ ! -f .envrc ]] || direnv allow .; } || exit 1
-# Ask the base's .gitignore, not this clone's excludes, so every task adds the line until one PR merges it.
-git show "$base:.gitignore" 2>/dev/null | grep -qxE '/?\.claude/?' ||
-  { printf '\n/.claude/\n' >> .gitignore && git add .gitignore && git commit -q -m "Ignore the .claude folder"; } || exit 1
+# The base: origin/HEAD's branch, else origin/main, else the local default branch.
+base=
+for ref in "$(git -C "$primary" symbolic-ref -q --short refs/remotes/origin/HEAD)" origin/main main master \
+  "$(git -C "$primary" symbolic-ref -q --short HEAD)"; do
+  [[ -n $ref ]] && git -C "$primary" rev-parse -q --verify "$ref^{commit}" >/dev/null && { base=$ref; break; }
+done
+[[ -n $base ]] || exit 1
+branch=$(timeout 10 ~/.agents/bin/create-branch-name <2-4 short words> </dev/null 2>/dev/null) ||
+  { echo "create-branch-name failed: use fewer, shorter words" >&2; exit 1; }
+git check-ref-format --branch "$branch" >/dev/null || exit 1
+dir=${branch#*/}
+worktree="$primary/.worktrees/${dir//\//-}"
+git -C "$primary" show-ref -q --verify "refs/heads/$branch" && { echo "branch exists: $branch" >&2; exit 1; }
+[[ ! -e $worktree ]] || { echo "path exists: $worktree" >&2; exit 1; }
+if ! git -C "$primary" check-ignore -q .worktrees/; then
+  [[ -s $primary/.gitignore && -n $(tail -c 1 "$primary/.gitignore") ]] && echo >>"$primary/.gitignore"
+  printf '# Git worktrees made by create-worktree\n.worktrees/\n' >>"$primary/.gitignore"
+  echo "added .worktrees/ to $primary/.gitignore: ask the user to commit it" >&2
+fi
+git -C "$primary" worktree add -q --no-track -b "$branch" "$worktree" "$base" || exit 1
+~/.agents/bin/setup-worktree -q "$worktree" || echo "warning: setup-worktree failed; run it by hand" >&2
+if [[ -f $worktree/.envrc ]] && command -v direnv >/dev/null; then direnv allow "$worktree"; fi
 echo "branch=$branch worktree=$worktree base=$base"
 ```
 
 `setup-worktree` copies the git-ignored `.env*` files and credential keys a fresh worktree lacks. Use the printed branch and path literally in every later command and brief.
 
-Done when `git -C <worktree> status -sb` shows the branch with no changes, and `git -C <worktree> log --oneline <base>..HEAD` is empty, or holds only the commit that ignores `.claude`.
+When either command adds `.worktrees/` to the primary's `.gitignore`, it leaves that change uncommitted. Tell the user to commit it; never commit on the default branch yourself.
+
+Done when `git -C <worktree> status -sb` shows the branch with no changes, `git -C <worktree> log --oneline <base>..HEAD` is empty, and `git -C <primary> check-ignore -q .worktrees/` succeeds.
 
 ## 5. Claim before you write
 

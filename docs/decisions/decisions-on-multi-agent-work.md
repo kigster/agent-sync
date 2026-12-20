@@ -1,6 +1,6 @@
 # Decisions on multi-agent work
 
-The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries these decisions. The owner settled them on 2026-12-19.
+The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries these decisions. The owner settled them on 2026-12-19, and the worktree location on 2026-12-20.
 
 ## The dispatcher
 
@@ -15,15 +15,16 @@ The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries thes
 
 ## The build-review loop
 
-- The builder runs on the cheapest model that can do the task. The reviewer is stronger: Opus by default, and Fable only with the owner's yes.
+- The builder runs on the cheapest model that can do the task. The reviewer runs on Opus. Fable, the only reviewer stronger than an Opus builder, needs the owner's yes.
 - Rejections loop between the same builder and reviewer. After three rounds on one finding, the owner is brought in.
 - Only the reviewer who rejected lifts `review-rejected`. The builder adds `review-addressed`.
 - On approval the reviewer rebases, pushes with `--force-with-lease --force-if-includes` and waits for CI. The dispatcher stops the builder and merges.
 
 ## Worktrees and locks
 
-- Every task gets a fresh worktree off the default branch, at `<primary>/.claude/worktrees/<slug>`. The primary checkout is pulled only when it is clean and on the default branch.
-- A repository that does not ignore `.claude` gets `/.claude/` in its `.gitignore`.
+- Every task gets a fresh worktree off the default branch (origin's, else `origin/main`, else the local one), at `<primary>/.worktrees/<branch without its first prefix>`. The primary is the first entry of `git worktree list`. Agents never switch or pull it.
+- `~/.agents/bin/create-worktree` makes the worktree. The skill keeps an inline fallback that gives the same result.
+- `.worktrees/` must be in the primary's `.gitignore`. When git does not ignore it, the script or fallback appends it there and leaves the change uncommitted for the owner; agents never commit it on the default branch.
 - Every agent that writes code claims its files with `alock` on `redis://localhost:6379/0`, passing `-u` on every call. The owner's shell also exports `AGENT_LOCK_REDIS_URL` with the same URL.
 
 ## Capacity
