@@ -13,7 +13,7 @@ RSpec/ContextWording:
   Exclude:
     - 'spec/pr_review_labels_spec.rb'
 
-# Offense count: 2
+# Offense count: 3
 # Configuration parameters: IgnoredMetadata.
 RSpec/DescribeClass:
   Exclude:
@@ -23,6 +23,7 @@ RSpec/DescribeClass:
     - '**/spec/system/**/*'
     - '**/spec/views/**/*'
     - 'spec/agent/sync/package_spec.rb'
+    - 'spec/create_worktree_spec.rb'
     - 'spec/pr_review_labels_spec.rb'
     - 'spec/setup_worktree_spec.rb'
 
