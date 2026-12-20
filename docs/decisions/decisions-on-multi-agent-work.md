@@ -17,8 +17,8 @@ The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries thes
 
 - The builder runs on the cheapest model that can do the task. The reviewer runs on Opus. Fable, the only reviewer stronger than an Opus builder, needs the owner's yes.
 - Rejections loop between the same builder and reviewer. After three rounds on one finding, the owner is brought in.
-- Only the reviewer who rejected lifts `review-rejected`. The builder adds `review-addressed`.
-- On approval the reviewer rebases, pushes with `--force-with-lease --force-if-includes` and waits for CI. The dispatcher stops the builder and merges.
+- What happens on the pull request (each role's steps, the emoji review, the labels) is the `pr-review-cycle` skill; see `decisions-on-pr-review-cycle.md`. This skill's briefs point at it.
+- On approval the reviewer rebases, waits for green CI, merges and verifies. The dispatcher stops the builder and removes the worktree.
 
 ## Worktrees and locks
 
