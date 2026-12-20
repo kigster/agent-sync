@@ -24,9 +24,9 @@ The `multi-agent-work` skill (`resources/skills/multi-agent-work/`) carries thes
 
 - Every task gets a fresh worktree off the default branch, at `<primary>/.worktrees/<branch without its first prefix>`. The primary is the first entry of `git worktree list`.
 - The default branch is origin's (after `git remote set-head origin --auto`), else `origin/main`, else `origin/master`. Local `main` or `master` count only when there is no origin. When nothing matches, the agent stops and asks for an explicit base.
-- The primary checkout is pulled with `--ff-only` only when it is clean (no staged, unstaged or untracked changes; ignored files do not count) and on its default branch. Otherwise it is only fetched, and the reason is printed. Its branch is never switched.
+- After a full `git fetch origin`, the primary checkout is fast-forwarded (`merge --ff-only origin/<default>`) only when it is clean and on its default branch. Clean means no staged, unstaged or untracked changes; ignored files and the `.worktrees/` lines the tool appends to `.gitignore` do not count. Otherwise it is only fetched, and the reason is printed. Its branch is never switched.
 - `~/.agents/bin/create-worktree` makes the worktree. The skill keeps an inline fallback that gives the same result.
-- `.worktrees/` must be in the primary's `.gitignore`. When git does not ignore it, the script or fallback appends it there and leaves the change uncommitted for the owner; agents never commit it on the default branch.
+- `.worktrees/` must be in the primary's own `.gitignore`; an ignore from `.git/info/exclude` or a global excludes file does not count. When that file does not ignore it, the script or fallback appends it there and leaves the change uncommitted for the owner; agents never commit it on the default branch.
 - Every agent that writes code claims its files with `alock` on `redis://localhost:6379/0`, passing `-u` on every call. The owner's shell also exports `AGENT_LOCK_REDIS_URL` with the same URL.
 
 ## Capacity

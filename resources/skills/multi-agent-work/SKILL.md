@@ -44,7 +44,7 @@ flowchart LR
 
 ## 4. Start every task in a fresh worktree
 
-Every task gets its own worktree at `<primary>/.worktrees/<branch without its first "prefix/", other "/" as "-">`, cut from the default branch. The primary checkout is the first entry of `git worktree list`, and its `.gitignore` must ignore `.worktrees/`. It is pulled with `--ff-only` only when it is clean (ignored files aside) and on the default branch; otherwise it is only fetched, with the reason printed. Its branch is never switched.
+Every task gets its own worktree at `<primary>/.worktrees/<branch without its first "prefix/", other "/" as "-">`, cut from the default branch. The primary checkout is the first entry of `git worktree list`, and its own `.gitignore` must ignore `.worktrees/`: an ignore from `.git/info/exclude` or a global excludes file does not count. After the fetch, it is fast-forwarded (`merge --ff-only`) only when it is clean and on the default branch. Ignored files and the `.worktrees/` lines this step appends do not count as changes. Otherwise it is only fetched, with the reason printed. Its branch is never switched.
 
 Preferred: `~/.agents/bin/create-worktree <words>` (prints only the worktree path; `-n` previews; `--branch`, `--base`, `--no-setup`). Its progress on STDERR names the branch and base; `git -C <path> branch --show-current` gives the branch again.
 
@@ -72,15 +72,23 @@ for ref in "${candidates[@]}"; do
   git -C "$primary" rev-parse -q --verify "$ref^{commit}" >/dev/null && { base=$ref; break; }
 done
 [[ -n $base ]] || fail "no default branch among: ${candidates[*]}; cut from an explicit base (create-worktree --base <ref>)"
-# Pull the primary only when it is clean and on the default branch. Never switch its branch.
+# Fast-forward the primary only when it is clean and on the default branch. Never switch its branch.
+nl=$'\n'
+block="# Git worktrees made by create-worktree${nl}.worktrees/"
 if [[ $base == origin/* ]]; then
   current=$(git -C "$primary" branch --show-current)
-  if [[ -n $(git -C "$primary" status --porcelain) ]]; then
-    echo "not pulling $primary: it has uncommitted or untracked changes" >&2
+  changes=$(git -C "$primary" status --porcelain)
+  # The .worktrees/ block this snippet appends to .gitignore does not make the primary dirty.
+  if [[ -n $changes && $changes != *$'\n'* && ${changes:3} == .gitignore ]]; then
+    work=$(<"$primary/.gitignore")
+    [[ $work == *"$block" && $(printf '%s' "${work%"$block"}") == "$(git -C "$primary" show HEAD:.gitignore 2>/dev/null)" ]] && changes=
+  fi
+  if [[ -n $changes ]]; then
+    echo "not fast-forwarding $primary: it has uncommitted or untracked changes" >&2
   elif [[ $current != "${base#origin/}" ]]; then
-    echo "not pulling $primary: it is on ${current:-a detached HEAD}, not ${base#origin/}" >&2
+    echo "not fast-forwarding $primary: it is on ${current:-a detached HEAD}, not ${base#origin/}" >&2
   else
-    git -C "$primary" pull -q --ff-only origin "${base#origin/}" || echo "warning: pull --ff-only failed in $primary" >&2
+    git -C "$primary" merge -q --ff-only "$base" || echo "warning: merge --ff-only $base failed in $primary" >&2
   fi
 fi
 if [[ -z $branch ]]; then
@@ -97,9 +105,11 @@ dir=${branch#*/}
 worktree="$primary/.worktrees/${dir//\//-}"
 git -C "$primary" show-ref -q --verify "refs/heads/$branch" && fail "branch exists: $branch"
 [[ ! -e $worktree ]] || fail "path exists: $worktree"
-if ! git -C "$primary" check-ignore -q .worktrees/; then
+# Only the primary's own .gitignore counts, not .git/info/exclude or a global excludes file.
+ignored_by=$(git -C "$primary" check-ignore -v --no-index .worktrees/ 2>/dev/null)
+if [[ ${ignored_by%%:*} != .gitignore || ${ignored_by#*:*:} == '!'* ]]; then
   [[ -s $primary/.gitignore && -n $(tail -c 1 "$primary/.gitignore") ]] && echo >>"$primary/.gitignore"
-  printf '# Git worktrees made by create-worktree\n.worktrees/\n' >>"$primary/.gitignore"
+  printf '%s\n' "$block" >>"$primary/.gitignore"
   echo "added .worktrees/ to $primary/.gitignore: ask the user to commit it" >&2
 fi
 git -C "$primary" worktree add -q --no-track -b "$branch" "$worktree" "$base" || fail "git worktree add failed"
@@ -112,7 +122,7 @@ echo "branch=$branch worktree=$worktree base=$base"
 
 When either command adds `.worktrees/` to the primary's `.gitignore`, it leaves that change uncommitted. Tell the user to commit it; never commit on the default branch yourself.
 
-Done when `git -C <worktree> status -sb` shows the branch with no changes, `git -C <worktree> log --oneline <base>..HEAD` is empty, and `git -C <primary> check-ignore -q .worktrees/` succeeds.
+Done when `git -C <worktree> status -sb` shows the branch with no changes, `git -C <worktree> log --oneline <base>..HEAD` is empty, and `git -C <primary> check-ignore -v --no-index .worktrees/` prints a line that starts with `.gitignore:`.
 
 ## 5. Claim before you write
 

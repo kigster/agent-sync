@@ -111,7 +111,7 @@ Once the verdict is approved or passed:
   ```bash
   (unset GH_TOKEN; gh pr view <n> --json state,baseRefName,mergeCommit)  # MERGED, into <base> without origin/
   git -C <primary> fetch origin
-  git -C <primary> diff --name-only -z <base>...<branch> |
+  set -o pipefail; git -C <primary> diff --name-only -z <base>...<branch> |
     xargs -0 -r git -C <primary> -c core.quotePath=false diff --exit-code --stat <branch> <merge commit> --
   ```
 
