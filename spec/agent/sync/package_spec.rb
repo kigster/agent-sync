@@ -71,8 +71,10 @@ RSpec.describe "the packaged gem" do
     expect(lines.select { it.last.match?(%r{/(Users|home)/(?!you\b|alan\b)[a-z][\w.-]*}) }).to be_empty
   end
 
+  # An address ends in a letters-only top-level domain, so a versioned
+  # Homebrew formula such as python@3.13 is not one.
   it "holds no real email address" do
-    addresses = lines.flat_map { |name, line| line.scan(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/).map { [name, it] } }
+    addresses = lines.flat_map { |name, line| line.scan(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i).map { [name, it] } }
     expect(addresses.reject { it.last.match?(placeholder_email) || it.last.start_with?("git@") }).to be_empty
   end
 
