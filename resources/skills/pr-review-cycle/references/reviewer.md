@@ -52,7 +52,7 @@ The merger (SKILL.md, "Who merges") runs this and section 4: a Claude Code revie
    AGENT_ID=<your id> alock acquire "<file>" "rebase conflict" -u redis://localhost:6379/0
    AGENT_ID=<your id> alock release "<file>" -u redis://localhost:6379/0
    ```
-   Add `conflicts-resolved` (SKILL.md's table) once the rebase completes. Then run the lint and test command until it passes.
+   If the rebase stopped on conflicts, add `conflicts-resolved` (SKILL.md's table) once it completes; a clean rebase adds no label. Then run the lint and test command until it passes.
 1. Push the PR branch, and only the PR branch, with a lease on the tip you recorded:
    ```bash
    git push --force-with-lease=<branch>:<lease sha> origin HEAD:<branch>
@@ -71,14 +71,16 @@ The merger (SKILL.md, "Who merges") runs this and section 4: a Claude Code revie
    ```
    Still no checks after 5 minutes: report that and stop. Red: report the failing checks and stop; the dispatcher sends them to the implementer, and you re-review after the fix.
 1. Green, and labelled `human-should-merge-this`: judge the risk as SKILL.md's "Who merges" says. Clearly contained: merge as in the next step, and give the reason in the report. Otherwise report "PR #<n> is approved, rebased and green: the owner decides whether to merge", and stop.
-1. Green otherwise: merge with the repository's own method (`gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed` lists them):
+1. Green otherwise: merge with the first method the repository allows, of squash, a merge commit and rebase. Section 4's content check holds for all three:
    ```bash
-   (unset GH_TOKEN; gh pr merge <n> --squash)
+   method=$( (unset GH_TOKEN; gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed --jq 'if .squashMergeAllowed then "--squash" elif .mergeCommitAllowed then "--merge" elif .rebaseMergeAllowed then "--rebase" else "" end') )
+   [ -n "$method" ] || { echo "the repository allows no merge method I can use" >&2; exit 1; }
+   (unset GH_TOKEN; gh pr merge <n> "$method")
    ```
 
 ## 4. Verify the merge
 
-A squash rewrites hashes, so compare content, not commits:
+A squash or a rebase rewrites hashes, so compare content, not commits:
 
 ```bash
 (unset GH_TOKEN; gh pr view <n> --json state,baseRefName,mergeCommit)   # MERGED, into <base> without origin/
