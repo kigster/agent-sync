@@ -16,7 +16,7 @@ RSpec.describe Agent::Sync::CLI::Generate, type: :aruba do
   # @return [Array<String>] every file in the profile, outside its .git
   def profile_files
     Dir.glob("**/*", File::FNM_DOTMATCH, base: profile).reject { it.start_with?(".git/") || it == ".git" }
-                                                       .select { File.file?(File.join(profile, it)) }.sort
+       .select { File.file?(File.join(profile, it)) }.sort
   end
 
   # @param name [String]
