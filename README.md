@@ -206,7 +206,7 @@ Upgrading from a release that kept the file at `~/.agents/config/AGENTS.md`: `in
 | `resources/profile/`                  | The template `generate` copies into a new profile                                   |
 | `resources/skills/`                   | Skills written for this setup, installed by a `bundled: true` source                |
 | `resources/bin/`                      | `setup-worktree`, `create-branch-name` and `create-worktree`                        |
-| `exe/pr-review-labels`                | Applies emoji-review verdict labels to a GitHub pull request; standard library only |
+| `exe/pr-review-labels`                | Labels a pull request with its review verdict, or a PR or issue `completed`         |
 | `resources/configuration.example.yml` | The example configuration, with its schema beside it                                |
 
 `AGENTS.md`, `context/` and `~/.agents/bin` are portable: any agent that reads a file and runs a command can use them. Skills are Anthropic's format and are installed for Claude.
