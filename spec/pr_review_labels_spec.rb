@@ -276,6 +276,28 @@ RSpec.describe "exe/pr-review-labels" do
     it("takes no other label off") { expect(labels_after).to match_array(pr_labels + ["completed"]) }
   end
 
+  [[], ["--clear-blocking"]].each do |flags|
+    context "when a pull request with every other label is complete #{flags.join}".strip do
+      let(:argv) { [*flags, url, "completed"] }
+      let(:repo_labels) { LABEL_NAMES }
+      let(:pr_labels) { LABEL_NAMES - ["completed"] }
+
+      before { result }
+
+      it("keeps them all") { expect(labels_after).to match_array(LABEL_NAMES) }
+    end
+  end
+
+  context "when the repository spells the label Completed" do
+    let(:argv) { [url, "completed"] }
+    let(:repo_labels) { ["Completed"] }
+
+    before { result }
+
+    its(:code) { is_expected.to eq(0) }
+    it("uses it, since GitHub ignores case") { expect(created).to be_empty }
+  end
+
   context "when an issue is complete" do
     let(:argv) { [ISSUE_URL, "completed"] }
     let(:repo_labels) { ["completed"] }
@@ -287,8 +309,20 @@ RSpec.describe "exe/pr-review-labels" do
     its(:out) { is_expected.to eq("bug, completed\n") }
 
     it "reads and edits the issue, not a pull request" do
-      expect(state["calls"].map { |c| c["args"].first(2) }).to eq([%w[issue view], %w[label list], %w[issue edit], %w[issue view]])
+      view = "issue view 7 --repo acme/widgets --json labels"
+      expect(state["calls"].map { |c| c["args"].join(" ") })
+        .to eq([view, "label list --repo acme/widgets --limit 1000 --json name",
+                "issue edit 7 --repo acme/widgets --add-label completed", view])
     end
+  end
+
+  context "when an issue is complete in a repository without the label" do
+    let(:argv) { [ISSUE_URL, "completed"] }
+
+    before { result }
+
+    it("creates it there") { expect(created.map { |args| args[2, 3] }).to eq([%w[completed --repo acme/widgets]]) }
+    it { expect(labels_after).to eq(["completed"]) }
   end
 
   context "when an issue is complete, with --dry-run" do

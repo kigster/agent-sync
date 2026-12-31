@@ -11,7 +11,8 @@ Gem::Specification.new do |spec|
   spec.description = "agent-sync (also nsync) reads the configuration in your personal profile, a private " \
                      "git repository, and installs the coding agents, executables, skills, plugins and " \
                      "commands it lists into ~/.agents, then links them into ~/.claude. It also ships " \
-                     "pr-review-labels, which applies the emoji-review verdict labels to a GitHub pull request."
+                     "pr-review-labels, which applies the emoji-review verdict labels to a GitHub pull request, " \
+                     "or marks a pull request or an issue completed."
 
   spec.homepage = "https://github.com/kigster/agent-sync"
   spec.license = "MIT"

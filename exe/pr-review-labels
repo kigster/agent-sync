@@ -37,8 +37,9 @@ require "shellwords"
 # keyword_init: true is redundant from Ruby 3.2 on, but 2.6 needs it to build
 # these Structs from keywords at all.
 
-# Review labels for GitHub pull requests, and completed for issues too: the label table, the rules that pick
-# which labels to add and remove, and the command line that applies them.
+# Review labels for GitHub pull requests, and completed for issues too: the
+# label table, the rules that pick which labels to add and remove, and the
+# command line that applies them.
 module PrReviewLabels
   # One label this script owns. A Struct rather than Data.define so the script
   # runs on macOS's system Ruby 2.6; every instance is frozen after it is built.
@@ -65,7 +66,7 @@ module PrReviewLabels
               "ready for merge", "do not merge"].freeze,
     opsec: ["review-opsec-ok", "review-opsec-issue"].freeze,
     risk: ["low-risk-ai-mergeable", "human-should-merge-this"].freeze,
-    completion: ["completed"].freeze
+    completion: ["completed"].freeze # alone, so it takes nothing off
   }.freeze
 
   # Labels that keep a pull request from merging. Removing one may undo another
@@ -134,16 +135,17 @@ module PrReviewLabels
 
     # @param action [String] start, verdict, opsec, risk or completed
     # @param value [String, nil] the verdict, opsec or risk value
-    # @param on_pr [Array<String>] labels already on the pull request or issue
-    # @param in_repo [Array<String>] labels the repository has
+    # @param on_subject [Array<String>] labels already on the pull request or issue
+    # @param in_repo [Array<String>] labels the repository has; GitHub ignores
+    #   case in label names, so Completed counts as completed
     # @param clear_blocking [Boolean] whether a blocking label may be removed
     # @return [Plan]
     # @raise [UsageError] for an unknown action or value
     # @raise [Blocked] when a blocking label would go without clear_blocking
-    def plan(action, value, on_pr:, in_repo:, clear_blocking: false)
+    def plan(action, value, on_subject:, in_repo:, clear_blocking: false)
       name = target(action, value)
       group = GROUPS.values.find { |members| members.include?(name) }
-      remove = (group - [name]) & on_pr
+      remove = (group - [name]) & on_subject
       blocking = remove & BLOCKING
       if action == "start"
         remove -= blocking
@@ -151,7 +153,7 @@ module PrReviewLabels
         raise Blocked, "#{blocking.join(", ")} is on the pull request and may be another reviewer's. " \
                        "Only the reviewer who put it there lifts it, once the fix is in: rerun with --clear-blocking."
       end
-      Plan.new(add: LABELS.fetch(name), create: !in_repo.include?(name), remove: remove).freeze
+      Plan.new(add: LABELS.fetch(name), create: in_repo.none? { |l| l.casecmp?(name) }, remove: remove).freeze
     end
   end
 
@@ -328,7 +330,7 @@ module PrReviewLabels
     # @param options [Hash{Symbol => Boolean}] from parse_options
     # @return [void]
     def apply(github, action, value, options)
-      plan = Rules.plan(action, value, on_pr: github.subject_labels, in_repo: github.repo_labels,
+      plan = Rules.plan(action, value, on_subject: github.subject_labels, in_repo: github.repo_labels,
                                        clear_blocking: options[:clear_blocking])
       github.create_label(plan.add) if plan.create
       github.edit_labels(add: plan.add.name, remove: plan.remove)
